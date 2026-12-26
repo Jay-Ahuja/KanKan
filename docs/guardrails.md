@@ -6,7 +6,7 @@ What is enforced, what is pre-approved, and what is only an instruction. The fir
 
 - **Blocked:** reading `.env` files, force-pushing.
 - **Needs your approval each time:** push, merge, rebase, `reset --hard`, `rm -rf`.
-- **Pre-approved:** read-only git commands, add and commit. Bootstrap adds the project's check, build, e2e and seed commands.
+- **Pre-approved:** read-only git commands, add and commit. Bootstrap adds the project's check, build, e2e and seed commands. `make live` was added on 2026-12-26: it changes this Mac's real Tailscale Serve entries while it runs.
 
 ## Enforced by the git-guard hook (in the Callista plugin)
 

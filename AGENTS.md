@@ -9,7 +9,7 @@ Template: https://github.com/Jay-Ahuja/callista v4.1.0
 - Install: `make install` (creates `.venv` and turns on the pre-commit check)
 - Run from source: `make run ARGS="list"` (uses the development registry in `.preview-dev`, never the real one)
 - Test (unit): `make test`
-- Test (e2e): `make e2e` (builds first; runs the built command with a temporary state folder and a stand-in `tailscale`)
+- Test (browser/e2e): `make e2e` (builds first; runs the built command with a temporary state folder and a stand-in `tailscale`)
 - Test (live): `make live` (**uses this Mac's real Tailscale**; never part of the other commands or CI)
 - Screenshots for review: none, this app has no web interface. Show the command's output instead.
 - Seed sample data: `make seed` (add `STATE=<folder>` for another registry; refuses one that already has previews)

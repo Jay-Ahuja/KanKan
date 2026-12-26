@@ -33,6 +33,7 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - Python reuses cached bytecode when a file's size and modified second are unchanged, so two quick same-length edits can run the older one. Set `PYTHONDONTWRITEBYTECODE=1` when breaking code on purpose.
 - Ruff also formats code blocks in Markdown. `pyproject.toml` excludes `*.md`.
 - `sqlite3` creates files with the default permissions. `open_registry` sets 0600 on the file and 0700 on the folder each time.
+- `/usr/local/bin/python3` has no CA certificates, so `urllib` fails on real HTTPS URLs. Live tests open them with `curl`.
 
 ## Assumptions
 
@@ -40,10 +41,10 @@ True today, will break later. /callista:handoff raises these when the next step 
 <!-- e.g. "'Today' is the server's local date: fine locally, wrong on a UTC server. Breaks at: deploy." -->
 
 - `preview list` prints the stored state without checking the process. True only while nothing can start one. Breaks at: milestone 1.
-- An app on 127.0.0.1 and Tailscale Serve can share a port number. Unverified; check first in milestone 1.
+- An app on 127.0.0.1 and Tailscale Serve can share a port number. Both were seen to listen at once on 2026-12-26; a whole request is unproven until milestone 1's live test.
 - The tailnet's access rules admit only people the user trusts. Breaks at: sharing the tailnet or this machine.
 - `/usr/local/bin/python3` stays at 3.11 or newer. Breaks at: a Python change or removal.
-- Agents can run `preview` outside their sandbox. Unverified for Codex; check in milestone 5.
+- Agents can run `preview` outside their sandbox. Unverified for Codex; the user checks it by hand after installing (spec decision 30).
 
 ## Decisions
 

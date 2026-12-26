@@ -18,6 +18,7 @@
       "Bash(make check)",
       "Bash(make test)",
       "Bash(make e2e)",
+      "Bash(make live)",
       "Bash(make build)",
       "Bash(make lint)",
       "Bash(make format)",

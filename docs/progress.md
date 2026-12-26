@@ -12,7 +12,7 @@ Scaffolded: the registry, `preview list`, `--version`, sample data, the test set
 
 ## Next step
 
-Type: `/callista:build milestone 1 of docs/specs/01-preview-cli.md`: start, url, stop and a basic list for one Vite worktree over real Tailscale. First check that an app on 127.0.0.1 and Tailscale Serve can share a port number, and how Vite can accept the Tailscale hostname without editing the app.
+Type: `/callista:build milestone 1 of docs/specs/01-preview-cli.md`: start, url, stop and a basic list for one Vite worktree over real Tailscale. Port sharing and Vite's hostname check are looked up: see Facts in the spec.
 
 ## Maintenance
 

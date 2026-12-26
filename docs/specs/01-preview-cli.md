@@ -55,7 +55,7 @@ A global Python CLI, `preview`, for an always-on M4 Mac mini. Coding agents work
 ### Flow 2: Stop and restart
 
 1. Find the preview for the current worktree or the given ID. None running: say so and succeed.
-2. Prove the process is ours (decision 17). Send TERM to its group, wait up to 10 s, then KILL.
+2. Prove the process is ours (decisions 17 and 24). Send TERM to its group, wait up to 10 s, then KILL.
 3. Remove its own Serve entry. Keep the registry entry so that the port can be reused.
 4. `restart` is stop, then start with the same command.
 
@@ -102,12 +102,15 @@ Precedence, highest first: `PORT` and `HOST` set by `preview`, `env`, worktree e
 | Another program takes the port between reservation and launch | Retry on another port, up to 3 times |
 | All ports taken | Fail with a clear message |
 | Recorded PID now belongs to another program | Reported as crashed; never signalled |
-| Main process gone but its children still run | Stopped only if proven ours; otherwise reported |
+| Main process gone but its children still run | Stopped only if proven ours as decision 24 says; otherwise reported with their PIDs, never signalled |
 | Mac rebooted | Reported as stopped; the next start, stop, restart or cleanup removes the leftover Serve entry |
 | Serve entry changed by someone else | Left alone, with a warning |
 | Worktree folder deleted or no longer registered in Git | Orphaned |
 | Detached HEAD | Works; the short commit is shown instead of a branch |
 | Command ignores the assigned port | Readiness fails and the message names the expected port |
+| Vite checks hostnames | `preview` sets `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` to this Mac's Tailscale name for the server process |
+| Create React App with `proxy` in package.json, without `DANGEROUSLY_DISABLE_HOST_CHECK` in its settings | `start` fails before launching, and prints the exact `env` line for `preview.toml`. `preview` never sets that variable itself |
+| Detected Flask app | Started with `flask run --debug --no-debugger`: automatic reload, no in-browser debugger |
 | Env file missing in both places | Fail, naming the file and never its contents |
 | `dir` or env file path leads outside the repository | Refused |
 | Interrupted with Ctrl-C during start | The same undo as any failed start |
@@ -137,6 +140,9 @@ Precedence, highest first: `PORT` and `HOST` set by `preview`, `env`, worktree e
 - Node and npm are in `~/.local/bin`; pnpm and bun are not on PATH.
 - Tailscale 1.106.7, IPv4 100.122.229.45, MagicDNS name mac-mini.tail96e2f6.ts.net.
 - Existing `tailscale serve` entries that must be left alone: :443 → 127.0.0.1:4320 and :10443 → 127.0.0.1:4173. `tailscale serve reset` would delete them.
+- Tailscale Serve listens on the Tailscale IP only (seen for :10443), and 127.0.0.1:10443 can be bound at the same time. So an app on 127.0.0.1 and its Serve entry can share a port number.
+- This Mac can open its own Serve URLs with `curl`. Python's `urllib` can't: `/usr/local/bin/python3` has no CA certificates (CERTIFICATE_VERIFY_FAILED).
+- Vite 8.4.6 adds the comma-separated hosts in `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` to `server.allowedHosts` (read in its source). react-scripts 5.0.1 checks hostnames only when package.json sets `proxy`.
 - Ports in range already used by others: 3000 (a next-server in ~/.t3/projects/daydreamer) and 3773 (T3 Code, which also listens on the Tailscale IP).
 - The macOS application firewall is on.
 - T3 worktrees live at `~/.t3/worktrees/<repo>/<name>`; main checkouts at `~/.t3/projects/<repo>`.
@@ -167,7 +173,9 @@ Precedence, highest first: `PORT` and `HOST` set by `preview`, `env`, worktree e
 - [ ] AC20: Two worktrees run together, both URLs work, and stopping one leaves the other working: sample apps, then daydreamer [e2e]
 - [ ] AC21: The Serve entries on 443 and 10443 are identical before and after the full test run, and Funnel is off [e2e]
 
-Automated tests use a temporary state folder and a stand-in `tailscale` program. Only the live checks (AC1, AC10, AC13, AC20, AC21) use real Tailscale.
+Automated tests use a temporary state folder and a stand-in `tailscale` program. Only the live checks (AC1, AC10, AC13, AC20, AC21) use real Tailscale, through `make live`.
+
+For AC20, the live test clones daydreamer into a temporary folder, makes both worktrees from that clone, runs `npm ci` in each, and deletes everything afterwards. It never changes `~/.t3/projects/daydreamer` or reads its env files.
 
 ## Milestones
 
@@ -183,9 +191,10 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 
 ## Risks and assumptions
 
-- Vite and Create React App also check hostnames. The way to allow the Tailscale name without editing the app must be verified in milestones 1 and 3.
-- An app on 127.0.0.1 and Tailscale Serve must share a port number. Verify first in milestone 1; otherwise the two numbers will differ.
-- Codex's sandbox may block writing the registry, opening ports or reaching Tailscale. The agent instructions must say to request permission to run `preview` outside it. Verify in milestone 5.
+- Vite and Create React App also check hostnames. How `preview` handles that is under Rules and edge cases; prove it through a real URL in milestones 1 (Vite) and 3 (Create React App).
+- An app on 127.0.0.1 and Tailscale Serve share a port number. Both can listen at once (see Facts); milestone 1's live test proves a whole request.
+- Codex's sandbox may block writing the registry, opening ports or reaching Tailscale. The agent instructions must say to request permission to run `preview` outside it. The user checks this by hand after installing; it doesn't block milestone 5.
+- Building this spec never runs `./install.sh` against the real home folder. The user installs it after merging.
 - The user must open one URL on the iPhone and one on the MacBook; the Mac mini can't prove that by itself.
 - Assumption: the tailnet's access rules admit only people the user trusts.
 - Assumption: `python3` at /usr/local/bin stays at 3.11 or newer.
@@ -218,6 +227,14 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 21 | Output? | Human-readable text by default, `--json` on start, list and url. `url` prints only the URL. | agent (flagged) |
 | 22 | Install layout? | A copy in `~/.local/share/preview`, a launcher in `~/.local/bin/preview`, state in `~/.local/state/preview`. No sudo, and not linked to this checkout, so agents editing it can't break the installed CLI. | agent (flagged) |
 | 23 | Dependencies? | Standard library only at runtime (Python 3.11+). pytest, ruff and mypy for development, in the project's `.venv`. | agent (flagged) |
+| 24 | Main process gone, children still running: what proves they are ours? | All of these: in the recorded process group, run by this account, started no earlier than the preview, and working folder inside its worktree. Otherwise only reported. This adds to decision 17, which needs the main process. | user |
+| 25 | May unattended sessions run `make live`? | Yes, exactly that command. | user |
+| 26 | How does the daydreamer check run? | From two worktrees of a temporary clone, deleted afterwards. The real repository is never touched. Narrows decision 14. | user |
+| 27 | Flask debug mode? | `flask run --debug --no-debugger`. The in-browser debugger can run code, and the whole tailnet can open a preview. | user |
+| 28 | Create React App with `proxy`? | `start` fails and prints the `env` line that allows it. `preview` never turns the hostname check off by itself. | user |
+| 29 | Vite's hostname check? | Allow only this Mac's Tailscale name, through Vite's environment variable. | agent |
+| 30 | Who checks Codex's sandbox? | The user, after installing. It doesn't block milestone 5. | user |
+| 31 | Does the build install `preview` for real? | No. The installer is tested in a temporary home; the user runs `./install.sh` after merging. | user |
 
 ## Open questions
 
