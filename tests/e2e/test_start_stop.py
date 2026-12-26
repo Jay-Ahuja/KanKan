@@ -8,16 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.conftest import LAUNCHER, Run, serve_entries
+from tests.e2e.conftest import LAUNCHER, Run, alive, only_preview, serve_entries
 from tests.fixtures.projects import add_worktree
 from tests.fixtures.tailscale import NAME, SERVE_STATUS, add_entry, write_config
-
-
-def alive(worktree: Path, name: str) -> bool:
-    """Whether the process whose PID the stand-in wrote to this file still runs."""
-    pid = (worktree / name).read_text()
-    result = subprocess.run(["/bin/ps", "-o", "stat=", "-p", pid], capture_output=True, text=True)
-    return result.stdout.strip() not in ("", "Z")
 
 
 def http_status(port: int, host: str) -> int:
@@ -27,12 +20,6 @@ def http_status(port: int, host: str) -> int:
         return connection.getresponse().status
     finally:
         connection.close()
-
-
-def only_preview(preview: Run) -> dict[str, object]:
-    [item] = json.loads(preview("list", "--json").stdout)
-    assert isinstance(item, dict)
-    return item
 
 
 def test_start_url_list_and_stop_one_worktree(
@@ -193,9 +180,6 @@ def test_an_interrupted_start_is_undone(
     while not (worktree / "server.pid").exists() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert only_preview(preview)["status"] == "starting"
-    busy = preview("start", cwd=worktree)
-    assert busy.returncode == 1
-    assert "preview stop" in busy.stderr
     assert alive(worktree, "server.pid")
 
     start.send_signal(number)

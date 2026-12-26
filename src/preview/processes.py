@@ -159,6 +159,22 @@ def _working_folders(pids: Sequence[int]) -> dict[int, Path]:
     return folders
 
 
+def listeners(group: int) -> set[tuple[str, int]]:
+    """Every address and TCP port that a process group listens on. `*` means all addresses."""
+    result = subprocess.run(
+        [
+            *("/usr/sbin/lsof", "-w", "-nP", "-a", "-g", str(group)),
+            *("-iTCP", "-sTCP:LISTEN", "-Fn"),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    # One field to a line: p<pid>, f<descriptor>, n<address>:<port>. IPv6 comes in brackets.
+    names = [line[1:] for line in result.stdout.splitlines() if line.startswith("n")]
+    pairs = [name.rpartition(":") for name in names]
+    return {(address.strip("[]"), int(port)) for address, _, port in pairs}
+
+
 def _has_members(group: int) -> bool:
     return any(p.identity.group == group for p in snapshot())
 

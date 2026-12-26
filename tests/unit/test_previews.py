@@ -15,14 +15,12 @@ from preview import previews, processes, tailscale
 from preview.cli import _signals_as_interrupts, main
 from preview.errors import PreviewError
 from preview.git import Worktree
-from preview.registry import Preview, open_registry
+from preview.registry import open_registry
 from seed import add_preview
 from tests.fixtures.tailscale import NAME, SERVE_STATUS, STATUS, add_entry, write_config
+from tests.unit.conftest import rows, running
 
-
-@pytest.fixture
-def state(tmp_path: Path) -> Path:
-    return tmp_path / "state"
+pytestmark = pytest.mark.usefixtures("servers")
 
 
 @pytest.fixture
@@ -34,11 +32,6 @@ def bystander(tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
     process.wait()
 
 
-def rows(state: Path) -> list[Preview]:
-    with open_registry(state) as registry:
-        return registry.all()
-
-
 def serve(config: Path) -> Any:
     return json.loads(config.read_text())["serve"]
 
@@ -47,29 +40,6 @@ def with_entry(port: int, target: str) -> Any:
     entries = json.loads(json.dumps(SERVE_STATUS))
     add_entry(entries, NAME, port, target)
     return entries
-
-
-def running(worktree: Path, name: str = "server.pid") -> bool:
-    return processes.find(int((worktree / name).read_text())) is not None
-
-
-@pytest.fixture(autouse=True)
-def servers(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[subprocess.Popen[bytes]]]:
-    """The servers launched here. The real command exits before them, but this process stays, so
-    it must end and collect them."""
-    launched = []
-    launch = processes.launch
-
-    def launch_and_keep(*args: Any) -> subprocess.Popen[bytes]:
-        launched.append(launch(*args))
-        return launched[-1]
-
-    monkeypatch.setattr(processes, "launch", launch_and_keep)
-    yield launched
-    for process in launched:
-        if process.poll() is None:
-            os.killpg(process.pid, signal.SIGKILL)
-        process.wait()
 
 
 @pytest.mark.parametrize(

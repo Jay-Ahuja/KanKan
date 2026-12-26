@@ -3,8 +3,9 @@
 Real Vite 8.4.6 is run by tests/live/test_vite.py. This copies what preview relies on there: the
 arguments, one process that serves and stays in its group, and a 403 for unknown hostnames.
 
-It writes `server.pid` and `child.pid` to its working folder, and ends by itself after two
-minutes, so a failing test can't leave it behind. A file named `mode` changes how it behaves.
+It writes `server.pid` and `child.pid` to its working folder, adds a line to `launches`, and ends
+by itself after two minutes, so a failing test can't leave it behind. A file named `mode` changes
+how it behaves.
 """
 
 import argparse
@@ -49,13 +50,18 @@ def main() -> None:
     child = subprocess.Popen(["/bin/sleep", str(LIFETIME)])
     Path("child.pid").write_text(str(child.pid))
     Path("server.pid").write_text(str(os.getpid()))
+    with Path("launches").open("a") as launches:
+        launches.write(f"{os.getpid()}\n")
     print("stand-in vite: starting", flush=True)
     if mode == "exits":
         sys.exit("stand-in vite: broken config")
-    server = Server((args.host, args.port), Handler)
     if mode == "silent":
-        server.socket.close()
         signal.pause()
+    everywhere = "0.0.0.0"  # noqa: S104 - the mistake that preview must catch
+    server = Server((everywhere if mode == "exposed" else args.host, args.port), Handler)
+    if mode == "exposed on another port":
+        extra = Server((everywhere, 0), Handler)
+        print(f"also on {extra.server_address[1]}", flush=True)
     server.serve_forever()
 
 

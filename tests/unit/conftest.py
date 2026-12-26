@@ -1,8 +1,14 @@
 import os
+import signal
+import subprocess
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from preview import processes
+from preview.registry import Preview, open_registry
 from tests.fixtures import tailscale
 from tests.fixtures.projects import add_worktree, make_repository, write_program
 
@@ -34,3 +40,36 @@ def worktree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = add_worktree(make_repository(tmp_path / "shop"), tmp_path / "cart", "feature/cart")
     monkeypatch.chdir(folder)
     return folder
+
+
+@pytest.fixture
+def state(tmp_path: Path) -> Path:
+    return tmp_path / "state"
+
+
+@pytest.fixture
+def servers(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[subprocess.Popen[bytes]]]:
+    """The servers launched here. The real command exits before them, but this process stays, so
+    it must end and collect them."""
+    launched = []
+    launch = processes.launch
+
+    def launch_and_keep(*args: Any) -> subprocess.Popen[bytes]:
+        launched.append(launch(*args))
+        return launched[-1]
+
+    monkeypatch.setattr(processes, "launch", launch_and_keep)
+    yield launched
+    for process in launched:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+
+
+def rows(state: Path) -> list[Preview]:
+    with open_registry(state) as registry:
+        return registry.all()
+
+
+def running(worktree: Path, name: str = "server.pid") -> bool:
+    return processes.find(int((worktree / name).read_text())) is not None

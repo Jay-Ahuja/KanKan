@@ -66,3 +66,16 @@ def worktree(tmp_path: Path) -> Path:
 
 def serve_entries(tailscale_config: Path) -> Any:
     return json.loads(tailscale_config.read_text())["serve"]
+
+
+def alive(worktree: Path, name: str) -> bool:
+    """Whether the process whose PID the stand-in wrote to this file still runs."""
+    pid = (worktree / name).read_text()
+    result = subprocess.run(["/bin/ps", "-o", "stat=", "-p", pid], capture_output=True, text=True)
+    return result.stdout.strip() not in ("", "Z")
+
+
+def only_preview(preview: Run) -> dict[str, object]:
+    [item] = json.loads(preview("list", "--json").stdout)
+    assert isinstance(item, dict)
+    return item

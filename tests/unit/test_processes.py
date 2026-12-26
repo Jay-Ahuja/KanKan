@@ -2,8 +2,10 @@
 
 import contextlib
 import os
+import shlex
 import signal
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -169,6 +171,40 @@ def test_a_group_that_ended_just_before_the_signal_is_no_failure(
     with pytest.raises(ProcessLookupError):
         os.killpg(process.pid, signal.SIGTERM)
     processes._signal(process.pid, signal.SIGTERM)
+
+
+LISTEN = """
+import pathlib, socket, subprocess, sys
+sockets = [
+    socket.create_server((sys.argv[1], 0), family=socket.AF_INET),
+    socket.create_server(("127.0.0.1", 0)),
+    socket.create_server(("::1", 0), family=socket.AF_INET6),
+]
+ports = " ".join(str(s.getsockname()[1]) for s in sockets)
+# The first socket is held by a child only, as by a server that reloads itself.
+child = subprocess.Popen(["/bin/sleep", "60"], pass_fds=[sockets[0].fileno()])
+sockets[0].close()
+pathlib.Path("new").write_text(ports)
+pathlib.Path("new").rename("ports")
+child.wait()
+"""
+
+
+def test_listeners_are_those_of_the_whole_group_and_no_one_else(
+    launch: Launch, tmp_path: Path
+) -> None:
+    everywhere = "0.0.0.0"  # noqa: S104 - nothing accepts, and it ends with the test
+    script = shlex.join([sys.executable, "-c", LISTEN, everywhere])
+    _, identity = launch(f"exec {script}", tmp_path)
+    _, other = launch("exec /bin/sleep 60", tmp_path)
+    wait_for(tmp_path / "ports")
+    first, second, third = map(int, (tmp_path / "ports").read_text().split())
+    assert processes.listeners(identity.group) == {
+        ("*", first),
+        ("127.0.0.1", second),
+        ("::1", third),
+    }
+    assert processes.listeners(other.group) == set()
 
 
 def test_a_program_that_cannot_run_is_reported(tmp_path: Path) -> None:

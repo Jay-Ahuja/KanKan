@@ -107,3 +107,6 @@ def test_a_vite_worktree_is_reachable_until_it_is_stopped(
     # The port is free at once, so the same preview comes back at the same URL.
     assert json.loads(preview("start", "--json").stdout) == item
     assert open_url(url)[0] == "200"
+    restarted = preview("restart")
+    assert restarted.stdout == f"{item['id']} is running.\n{url}\n", restarted.stderr
+    assert open_url(url)[0] == "200"

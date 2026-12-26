@@ -3,6 +3,7 @@
 import contextlib
 import hashlib
 import http.client
+import ipaddress
 import os
 import re
 import shlex
@@ -10,18 +11,25 @@ import signal
 import subprocess
 import time
 from collections.abc import Collection
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from preview import frameworks, ports, processes, tailscale
+from preview import config, frameworks, locks, ports, processes, tailscale
 from preview.errors import PreviewError
-from preview.git import Worktree, current_worktree
+from preview.git import Worktree, current_worktree, worktree_at
 from preview.processes import Identity
 from preview.registry import Preview, Registry, open_registry
 
 READY_TIMEOUT = 60.0
 LOG_LINES_ON_FAILURE = 20
+# How many more ports a start tries when other programs take the one it reserved.
+PORT_RETRIES = 3
+
+
+class PortTaken(PreviewError):
+    """Another program took the reserved port. The start was undone, so another port can do."""
 
 
 @dataclass(frozen=True)
@@ -34,24 +42,38 @@ class Started:
 def start(state_dir: Path, ready_timeout: float = READY_TIMEOUT) -> Started:
     """Start the current worktree's preview, or find the one that is running."""
     worktree = current_worktree()
-    with open_registry(state_dir) as registry:
+    with open_registry(state_dir) as registry, _alone(registry, str(worktree.path)):
         existing = registry.by_worktree(str(worktree.path))
-        running = existing is not None and _is_running(existing)
-        if existing and running and existing.state == "starting":
-            raise PreviewError(
-                f"{existing.id} is already starting, or its start was cut off. Wait for it, or "
-                "run `preview stop` and start again."
-            )
         tailnet = tailscale.connected()
-        if existing and running:
-            _restore_entry(existing.port)
+        # "starting" can only be left by a start that was killed: a live one holds the lock.
+        if existing and status(existing) == "running":
+            _restore_entry(registry, existing.port)
             return Started(existing, tailnet.url(existing.port), already_running=True)
+        _require_room(registry, worktree)
         app = frameworks.detect(worktree.path)
-        if existing and existing.state != "stopped":
-            _end(registry, existing)
-        preview = _reserve(registry, worktree, app, existing, tailnet)
-        preview = _launch(registry, preview, tailnet, log_path(state_dir, preview), ready_timeout)
-        return Started(preview, tailnet.url(preview.port), already_running=False)
+        return _bring_up(registry, worktree, app, existing, tailnet, ready_timeout)
+
+
+def restart(
+    state_dir: Path, preview_id: str | None = None, ready_timeout: float = READY_TIMEOUT
+) -> Started:
+    """Stop a preview, then start it with the same command. Stops nothing if that can't work."""
+    with open_registry(state_dir) as registry:
+        path = _worktree_path(registry, preview_id)
+        with _alone(registry, path):
+            existing = registry.by_worktree(path)
+            if existing is None:
+                raise PreviewError("This worktree has no preview. Run `preview start`.")
+            tailnet = tailscale.connected()
+            worktree = worktree_at(Path(path))
+            if worktree is None:
+                raise PreviewError(
+                    f"{path} is no longer a Git worktree, so {existing.id} can't start there. "
+                    f"To stop it, run `preview stop {existing.id}`."
+                )
+            _require_room(registry, worktree)
+            app = frameworks.App(existing.framework, existing.command)
+            return _bring_up(registry, worktree, app, existing, tailnet, ready_timeout)
 
 
 @dataclass(frozen=True)
@@ -64,13 +86,15 @@ class Stopped:
 def stop(state_dir: Path, preview_id: str | None = None) -> Stopped | None:
     """Stop a preview. None if the current worktree has none."""
     with open_registry(state_dir) as registry:
-        preview = _find(registry, preview_id)
-        if preview is None:
-            return None
-        if preview.state == "stopped":
-            return Stopped(preview, "stopped")
-        ended, warning = _end(registry, preview)
-        return Stopped(preview, "running" if ended else "crashed", warning)
+        path = _worktree_path(registry, preview_id)
+        with _alone(registry, path):
+            preview = registry.by_worktree(path)
+            if preview is None:
+                return None
+            if preview.state == "stopped":
+                return Stopped(preview, "stopped")
+            ended, warning = _end(registry, preview)
+            return Stopped(preview, "running" if ended else "crashed", warning)
 
 
 def find(state_dir: Path, preview_id: str | None = None) -> Preview | None:
@@ -90,12 +114,50 @@ def log_path(state_dir: Path, preview: Preview) -> Path:
 
 
 def _find(registry: Registry, preview_id: str | None) -> Preview | None:
+    return registry.by_worktree(_worktree_path(registry, preview_id))
+
+
+def _worktree_path(registry: Registry, preview_id: str | None) -> str:
+    """The worktree a command acts on: the current one, or that of the preview with this ID."""
     if preview_id is None:
-        return registry.by_worktree(str(current_worktree().path))
+        return str(current_worktree().path)
     preview = registry.by_id(preview_id)
     if preview is None:
         raise PreviewError(f"No preview has the ID {preview_id}. Run `preview list` to see them.")
-    return preview
+    return preview.worktree
+
+
+def _alone(registry: Registry, worktree: str) -> AbstractContextManager[None]:
+    """Let one command at a time change a worktree's preview. Read its record only inside."""
+    name = hashlib.sha256(worktree.encode()).hexdigest()
+    waiting = f"Waiting for another preview command for {worktree} to finish."
+    return locks.hold(registry.state_dir, name, waiting)
+
+
+def _changing_serve(registry: Registry) -> AbstractContextManager[None]:
+    """Let one command at a time change the Serve configuration, which all previews share.
+
+    Every change first reads the configuration to see whose entries it has.
+    """
+    return locks.hold(registry.state_dir, "serve")
+
+
+def _require_room(registry: Registry, worktree: Worktree) -> None:
+    """Fail if the cap leaves no room for this worktree's preview."""
+    cap = config.max_running()
+    active = [
+        (preview, now)
+        for preview in registry.all()
+        if preview.worktree != str(worktree.path)
+        and (now := status(preview)) in ("starting", "running")
+    ]
+    if len(active) >= cap:
+        lines = [
+            f"The cap on running previews ({cap}) is reached. Stop one that isn't needed with "
+            f"`preview stop <id>`. The cap is max_running in {config.path()}. Running now:",
+            *(f"  {preview.id}  {now}  {preview.worktree}" for preview, now in active),
+        ]
+        raise PreviewError("\n".join(lines))
 
 
 def _identity(preview: Preview) -> Identity | None:
@@ -109,16 +171,47 @@ def _is_running(preview: Preview) -> bool:
     return identity is not None and processes.is_running(identity)
 
 
-def _restore_entry(port: int) -> None:
+def _restore_entry(registry: Registry, port: int) -> None:
     """Make sure a running preview's URL still leads to it."""
-    config = tailscale.serve_config()
-    if port not in config.ports():
-        tailscale.add_entry(port)
-    elif not config.is_ours(port):
-        raise PreviewError(
-            f"The server is running, but someone else changed the Serve entry on port {port}. "
-            "Run `preview stop`, then `preview start` to move to another port."
-        )
+    with _changing_serve(registry):
+        serve = tailscale.serve_config()
+        if port not in serve.ports():
+            tailscale.add_entry(port)
+        elif not serve.is_ours(port):
+            raise PreviewError(
+                f"The server is running, but someone else changed the Serve entry on port {port}. "
+                "Run `preview stop`, then `preview start` to move to another port."
+            )
+
+
+def _bring_up(
+    registry: Registry,
+    worktree: Worktree,
+    app: frameworks.App,
+    existing: Preview | None,
+    tailnet: tailscale.Tailnet,
+    ready_timeout: float,
+) -> Started:
+    """End what is left of the worktree's preview, if anything, and start it."""
+    if existing and existing.state != "stopped":
+        # As "starting" it keeps its place under the cap until the new server is recorded.
+        _end(registry, existing, then="starting")
+    retries = PORT_RETRIES
+    while True:
+        try:
+            preview = _reserve(registry, worktree, app, existing, tailnet)
+        except BaseException:
+            if existing:
+                registry.save(_as_stopped(existing))
+            raise
+        try:
+            preview = _launch(registry, preview, tailnet, ready_timeout)
+            return Started(preview, tailnet.url(preview.port), already_running=False)
+        except PortTaken:
+            if retries == 0:
+                raise
+            retries -= 1
+            existing = preview
 
 
 def _reserve(
@@ -129,30 +222,35 @@ def _reserve(
     tailnet: tailscale.Tailnet,
 ) -> Preview:
     """Record the preview as starting, on a port nothing else uses."""
-    others = [p for p in registry.all() if existing is None or p.id != existing.id]
-    port = ports.pick(
-        existing.port if existing else None,
-        {p.port for p in others} | tailscale.serve_config().ports(),
-        tailnet.addresses,
-    )
-    preview = Preview(
-        id=existing.id if existing else _new_id(worktree, {p.id for p in others}),
-        worktree=str(worktree.path),
-        repository_path=str(worktree.repository_path),
-        repository_name=worktree.repository_name,
-        branch=worktree.branch,
-        app_dir=".",
-        framework=app.framework,
-        command=app.command,
-        port=port,
-        pid=None,
-        process_group=None,
-        process_started=None,
-        state="starting",
-        created_at=existing.created_at if existing else _now(),
-        started_at=None,
-    )
-    registry.save(preview)
+    # Read before the transaction, because it is slow. Other previews' entries added meanwhile are
+    # on ports that the registry already lists.
+    served = tailscale.serve_config().ports()
+    with registry.transaction():
+        _require_room(registry, worktree)
+        others = [p for p in registry.all() if existing is None or p.id != existing.id]
+        port = ports.pick(
+            existing.port if existing else None,
+            {p.port for p in others} | served,
+            tailnet.addresses,
+        )
+        preview = Preview(
+            id=existing.id if existing else _new_id(worktree, {p.id for p in others}),
+            worktree=str(worktree.path),
+            repository_path=str(worktree.repository_path),
+            repository_name=worktree.repository_name,
+            branch=worktree.branch,
+            app_dir=".",
+            framework=app.framework,
+            command=app.command,
+            port=port,
+            pid=None,
+            process_group=None,
+            process_started=None,
+            state="starting",
+            created_at=existing.created_at if existing else _now(),
+            started_at=None,
+        )
+        registry.save(preview)
     return preview
 
 
@@ -160,10 +258,13 @@ def _launch(
     registry: Registry,
     preview: Preview,
     tailnet: tailscale.Tailnet,
-    log: Path,
     ready_timeout: float,
 ) -> Preview:
-    """Run a reserved preview and make it reachable. Any failure undoes all of it."""
+    """Run a reserved preview and make it reachable. Any failure undoes all of it.
+
+    Raises PortTaken if that worked and another program turns out to use the port.
+    """
+    log = log_path(registry.state_dir, preview)
     command = [
         part.format(host=ports.HOST, port=preview.port) for part in shlex.split(preview.command)
     ]
@@ -188,12 +289,15 @@ def _launch(
         )
         registry.save(preview)
         _wait_until_ready(process, preview.port, ready_timeout)
-        tailscale.add_entry(preview.port)
+        _check_listeners(identity.group, preview.port)
+        with _changing_serve(registry):
+            tailscale.add_entry(preview.port)
         preview = replace(preview, state="running")
         registry.save(preview)
         return preview
     except BaseException as error:
         problems = [str(error)]
+        failure = PreviewError
         if process and preview.pid is None and process.returncode is None:
             _kill_unrecorded(process)
         try:
@@ -201,11 +305,35 @@ def _launch(
         except PreviewError as undo_error:
             problems.append(f"Undoing the start failed too. {undo_error}")
             error.add_note(problems[-1])
+        else:
+            # Nothing of ours is left, so whoever still listens there is someone else.
+            if ports.in_use(preview.port, tailnet.addresses):
+                problems.insert(0, f"Another program uses port {preview.port}.")
+                failure = PortTaken
         if not isinstance(error, PreviewError):
             raise
         if process:
             problems.append(_last_lines(log))
-        raise PreviewError("\n".join(problems)) from error
+        raise failure("\n".join(problems)) from error
+
+
+def _check_listeners(group: int, port: int) -> None:
+    """Prove that the answer came from our server, and that only this Mac can reach it."""
+    found = processes.listeners(group)
+    exposed = sorted(
+        f"{address}:{number}"
+        for address, number in found
+        if address == "*" or not ipaddress.ip_address(address).is_loopback
+    )
+    if exposed:
+        raise PreviewError(
+            f"The server listens on {', '.join(exposed)}, where other devices on the local network "
+            f"could reach it. Make it listen on {ports.HOST} only."
+        )
+    if (ports.HOST, port) not in found:
+        raise PreviewError(
+            f"Another program answered on {ports.HOST}:{port}. The server itself must listen there."
+        )
 
 
 def _kill_unrecorded(process: subprocess.Popen[bytes]) -> int:
@@ -219,8 +347,8 @@ def _kill_unrecorded(process: subprocess.Popen[bytes]) -> int:
     return process.wait()
 
 
-def _end(registry: Registry, preview: Preview) -> tuple[bool, str | None]:
-    """End a preview's processes and remove its Serve entry.
+def _end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bool, str | None]:
+    """End a preview's processes, remove its Serve entry and record the state `then`.
 
     Returns whether it was still running, and a warning. If either part fails, the record stays as
     it was, so that the next stop or start tries again.
@@ -234,7 +362,8 @@ def _end(registry: Registry, preview: Preview) -> tuple[bool, str | None]:
     except PreviewError as error:
         problems.append(str(error))
     try:
-        warning = tailscale.remove_entry(preview.port)
+        with _changing_serve(registry):
+            warning = tailscale.remove_entry(preview.port)
     except PreviewError as error:
         problems.append(
             f"The Serve entry on port {preview.port} could not be removed. {error}\n"
@@ -242,7 +371,7 @@ def _end(registry: Registry, preview: Preview) -> tuple[bool, str | None]:
         )
     if problems:
         raise PreviewError("\n".join(problems))
-    registry.save(_as_stopped(preview))
+    registry.save(replace(_as_stopped(preview), state=then))
     return ended, warning
 
 

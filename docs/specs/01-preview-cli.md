@@ -153,12 +153,12 @@ Precedence, highest first: `PORT` and `HOST` set by `preview`, `env`, worktree e
 
 - [x] AC1: `start` in a Vite worktree returns an HTTPS URL that loads the page, and the server outlives the terminal that started it [e2e]
 - [x] AC2: `stop` ends the whole process group and removes only its own Serve entry [e2e]
-- [ ] AC3: 20 simultaneous allocations give 20 different ports, skipping busy, registered and Serve-configured ones [unit]
-- [ ] AC4: Two simultaneous starts in one worktree give one server and one URL [e2e]
-- [ ] AC5: At the cap, `start` fails, lists what is running and stops nothing [unit]
+- [x] AC3: 20 simultaneous allocations give 20 different ports, skipping busy, registered and Serve-configured ones [unit]
+- [x] AC4: Two simultaneous starts in one worktree give one server and one URL [e2e]
+- [x] AC5: At the cap, `start` fails, lists what is running and stops nothing [unit]
 - [x] AC6: A reused PID or a start-time mismatch is never signalled [unit]
-- [ ] AC7: A failed or timed-out start leaves no process, Serve entry or running record [e2e]
-- [ ] AC8: A server listening beyond 127.0.0.1 is stopped and `start` fails [e2e]
+- [x] AC7: A failed or timed-out start leaves no process, Serve entry or running record [e2e]
+- [x] AC8: A server listening beyond 127.0.0.1 is stopped and `start` fails [e2e]
 - [ ] AC9: Each listed framework is detected with the right command; ambiguous or unknown projects fail with guidance [unit]
 - [ ] AC10: Next.js, Vite, Flask and FastAPI sample apps each load through their URL [e2e]
 - [ ] AC11: Missing dependencies produce the right install command for the lockfile [unit]
@@ -167,7 +167,7 @@ Precedence, highest first: `PORT` and `HOST` set by `preview`, `env`, worktree e
 - [ ] AC14: `list` reports running, stopped, crashed and orphaned correctly [unit]
 - [ ] AC15: `cleanup` removes orphans and leftovers, and leaves healthy previews and unrelated processes alone; `--dry-run` changes nothing [e2e]
 - [ ] AC16: `logs` shows and follows output, and logs stay within their limits [unit]
-- [ ] AC17: Without an ID, stop and restart touch only the current worktree's preview [unit]
+- [x] AC17: Without an ID, stop and restart touch only the current worktree's preview [unit]
 - [x] AC18: With Tailscale disconnected, `start` launches nothing [unit]
 - [ ] AC19: Install, reinstall and uninstall work without sudo and keep other text in the agent files [unit]
 - [ ] AC20: Two worktrees run together, both URLs work, and stopping one leaves the other working: sample apps, then daydreamer [e2e]
@@ -240,6 +240,12 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 34 | `start` with a running server whose Serve entry is gone or changed? | Gone: add it again, so that the printed URL works. Changed by someone else: fail, leave both alone and suggest `stop`. | agent (unattended) |
 | 35 | `stop` can't remove the Serve entry? | The server is stopped, `stop` fails with the reason, and the record stays so that the next `stop` or `start` tries again. | agent (unattended) |
 | 36 | When does Tailscale count as connected? | `BackendState` is `Running` and this Mac is `Online`. | agent (unattended) |
+| 37 | A command for a worktree whose preview another command is changing? | It waits, says so on stderr, then acts on the result. A waiting `start` prints the URL of the server the first one started, or starts one if that failed. | agent (unattended) |
+| 38 | What does "retry on another port, up to 3 times" count? | Three more ports after the first one, so four launches at most. | agent (unattended) |
+| 39 | Which ports does the loopback check (decision 19) cover? | Every TCP port the server's process group listens on, not only the assigned one: any of them could be reached from the local network. | agent (unattended) |
+| 40 | When can `restart` leave a preview stopped? | Only if the new server fails to start. Tailscale, the worktree and the cap are checked first, and the preview keeps its place under the cap. A stopped or crashed preview is started. | agent (unattended) |
+| 41 | When does the cap's message suggest `cleanup`? | From milestone 4, when `cleanup` and the orphaned status exist. | agent (unattended) |
+| 42 | An invalid `max_running`? | `start` and `restart` fail and name the file. No file, or no such setting, means 6. | agent (unattended) |
 
 ## Open questions
 

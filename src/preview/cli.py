@@ -19,6 +19,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "start":
             return _start(args.json)
+        if args.command == "restart":
+            return _restart(args.id)
         if args.command == "stop":
             return _stop(args.id)
         if args.command == "list":
@@ -70,9 +72,10 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", metavar="<command>")
     start = commands.add_parser("start", help="start this worktree's preview and print its URL")
     stop = commands.add_parser("stop", help="stop this worktree's preview")
+    restart = commands.add_parser("restart", help="stop it, then start it with the same command")
     url = commands.add_parser("url", help="print the URL of this worktree's preview")
     listing = commands.add_parser("list", help="show every preview")
-    for command in (stop, url):
+    for command in (stop, restart, url):
         command.add_argument("id", nargs="?", help="act on this preview instead")
     for command in (start, url, listing):
         command.add_argument("--json", action="store_true", help="print JSON")
@@ -85,9 +88,20 @@ def _start(as_json: bool) -> int:
     if as_json:
         print(json.dumps(_details(started.preview, "running", started.url)))
     else:
-        verb = "was already running" if started.already_running else "is running"
-        print(f"{started.preview.id} {verb}.\n{started.url}")
+        _print_started(started)
     return 0
+
+
+def _restart(preview_id: str | None) -> int:
+    with _signals_as_interrupts():
+        started = previews.restart(state_dir(), preview_id)
+    _print_started(started)
+    return 0
+
+
+def _print_started(started: previews.Started) -> None:
+    verb = "was already running" if started.already_running else "is running"
+    print(f"{started.preview.id} {verb}.\n{started.url}")
 
 
 def _stop(preview_id: str | None) -> int:

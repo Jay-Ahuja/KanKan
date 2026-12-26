@@ -61,8 +61,18 @@ UPDATES = ", ".join(f"{field.name} = excluded.{field.name}" for field in fields(
 
 
 class Registry:
-    def __init__(self, connection: sqlite3.Connection) -> None:
+    def __init__(self, connection: sqlite3.Connection, state_dir: Path) -> None:
         self._connection = connection
+        self.state_dir = state_dir
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Keep other commands from writing, so that what is read here stays true until the end.
+
+        They wait up to 10 seconds for it, so do nothing slow inside.
+        """
+        with _transaction(self._connection):
+            yield
 
     def all(self) -> list[Preview]:
         rows = self._connection.execute(
@@ -106,7 +116,7 @@ def open_registry(state_dir: Path) -> Iterator[Registry]:
         raise PreviewError(f"Can't open the registry at {path}: {error}") from error
     try:
         _migrate(connection)
-        yield Registry(connection)
+        yield Registry(connection, state_dir)
     except sqlite3.DatabaseError as error:
         raise PreviewError(f"Can't use the registry at {path}: {error}") from error
     finally:
@@ -117,8 +127,7 @@ def _migrate(connection: sqlite3.Connection) -> None:
     if _version(connection) == len(MIGRATIONS):
         return
     # Take the write lock, then look again: another process may have upgraded it meanwhile.
-    connection.execute("BEGIN IMMEDIATE")
-    try:
+    with _transaction(connection):
         version = _version(connection)
         if version > len(MIGRATIONS):
             raise PreviewError(
@@ -127,6 +136,13 @@ def _migrate(connection: sqlite3.Connection) -> None:
         for migration in MIGRATIONS[version:]:
             connection.execute(migration)
         connection.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
+
+
+@contextmanager
+def _transaction(connection: sqlite3.Connection) -> Iterator[None]:
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        yield
         connection.execute("COMMIT")
     except BaseException:
         connection.execute("ROLLBACK")

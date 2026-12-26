@@ -1,6 +1,6 @@
 # Architecture
 
-Status: milestone 1 of docs/specs/01-preview-cli.md is built: `start`, `url`, `stop` and a basic `list` for Vite projects.
+Status: milestones 1 and 2 of docs/specs/01-preview-cli.md are built: `start`, `url`, `stop`, `restart` and a basic `list` for Vite projects, safe for many agents at once.
 
 ## Preferred default stack
 
@@ -15,7 +15,7 @@ Example: Next.js (App Router) + TypeScript + Tailwind + shadcn/ui, Postgres via 
 
 ## Structure
 
-- `src/preview/`: the CLI. `cli.py` parses arguments and prints; `previews.py` starts, finds and stops previews, using `git.py` (current worktree), `frameworks.py` (which command), `ports.py` (free port), `processes.py` (launch, proof of identity, signals: the only place that signals recorded processes) and `tailscale.py` (every `tailscale` call); `registry.py` owns the SQLite file and its migrations; `paths.py` finds the state folder; `PreviewError` in `errors.py` is any failure shown to the user.
+- `src/preview/`: the CLI. `cli.py` parses arguments and prints; `previews.py` starts, finds, restarts and stops previews, using `git.py` (current worktree), `frameworks.py` (which command), `ports.py` (free port), `processes.py` (launch, proof of identity, who listens, signals: the only place that signals recorded processes) and `tailscale.py` (every `tailscale` call); `locks.py` makes commands wait for each other; `config.py` reads the machine settings (the cap); `registry.py` owns the SQLite file and its migrations; `paths.py` finds the state folder; `PreviewError` in `errors.py` is any failure shown to the user.
 - `scripts/`: `build.py` makes the runnable copy in `dist/`; `seed.py` adds sample previews and holds `add_preview`, which tests use.
 - `tests/unit/`: in-process tests. `tests/e2e/`: runs `dist/bin/preview`. `tests/live/`: real Tailscale, only with `make live`.
 - `tests/fixtures/`: `tailscale.py`, the stand-in `tailscale`, which answers only commands whose real output has been read; `vite.py`, a stand-in dev server; `projects.py`, temporary repositories and worktrees.
@@ -24,7 +24,15 @@ Example: Next.js (App Router) + TypeScript + Tailwind + shadcn/ui, Postgres via 
 
 `dist/bin/preview` → `cli.main` → one command → `open_registry(state_dir())`, which creates or upgrades the file → text on stdout. A `PreviewError` becomes a message on stderr and exit code 1. Nothing of `preview` keeps running between commands.
 
-`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers and the Serve entry exists. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
+Three things keep commands that run at the same moment apart, always taken in this order:
+
+1. **The worktree's lock** (`locks/<hash>.lock` in the state folder), held for a whole `start`, `restart` or `stop`. A second command waits and says so on stderr.
+2. **The Serve lock** (`locks/serve.lock`), held while one entry is checked and then added or removed.
+3. **A registry transaction**, in which the cap is checked and a port is picked and recorded. Nothing inside it takes a lock or calls Tailscale.
+
+macOS drops a lock when its command ends, even when it is killed. So a record that says `starting` while its lock is free was left by a killed start, and the next `start` replaces it.
+
+`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers, `lsof` shows that its process group listens on that port and on loopback addresses only, and the Serve entry exists. If anything still uses the port after a failed start was undone, that is another program, and up to three more ports are tried. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
 
 ## Gotchas
 
@@ -47,8 +55,10 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 True today, will break later. /callista:handoff raises these when the next step crosses one.
 <!-- e.g. "'Today' is the server's local date: fine locally, wrong on a UTC server. Breaks at: deploy." -->
 
-- Only one `start` runs at a time. There is no lock yet: two at the same moment can pick the same port or replace each other's server. Breaks at: several agents at once (milestone 2).
-- Whatever answers on the chosen port is our server. Its process group and listening address aren't checked yet. Breaks at: another program taking the port during a start, or a server listening beyond 127.0.0.1 (milestone 2).
+- A server's listeners are checked once, when it first answers. One that opens another port later, or a UDP port, isn't noticed. Breaks at: a dev server that does.
+- A server's processes stay in the process group they were launched in. One that moves to its own group is not seen as ours: it fails the listener check, and an undo or stop can't end it. Breaks at: a custom command that starts a daemon (milestone 3).
+- The Serve lock only covers `preview` commands. Someone else running `tailscale serve` in the moment between our check and our change isn't seen. Untested.
+- A start killed with KILL between recording the port and recording the PID leaves a `starting` record without a process. It counts towards the cap until that worktree's next `start`, `restart` or `stop`. Its server, if already launched, is unknown to the registry.
 - After a reboot `list` says crashed, not stopped, and a deleted worktree isn't marked orphaned. Breaks at: milestone 4.
 - macOS doesn't give a PID to a new process while a group with that number still has members. From knowledge of its source, not tested. `processes.py` relies on it to send KILL to the same group as TERM.
 - This Mac's Tailscale name doesn't change while a preview has a Serve entry. `is_ours` accepts any name, but `serve ... off` probably acts on the current one, so `stop` could keep failing. Untested. Breaks at: renaming the Mac or the tailnet.
@@ -65,4 +75,5 @@ One line each: date, decision, why. Only decisions worth remembering.
 - 2026-12-26: No Playwright. There is no web interface; e2e tests run the built command and check output, exit codes and files.
 - 2026-12-26: `make live` is separate from every other command, so ordinary checks can't change the real Tailscale setup.
 - 2026-12-26: Unit tests run real processes, `ps`, `lsof` and sockets. Only Tailscale and Vite have stand-ins, and `make live` runs both for real.
+- 2026-12-26: Locks are `flock` files, not registry rows: macOS releases them however a command ends, so no stale lock needs cleaning up.
 - 2026-12-26: Sample previews are all stopped. A running one would record a PID that isn't ours.

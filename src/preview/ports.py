@@ -14,14 +14,15 @@ def pick(preferred: int | None, taken: Collection[int], tailnet_addresses: Colle
     """The preferred port if it is free, otherwise the lowest free one."""
     candidates = [*([preferred] if preferred else []), *PORTS]
     for port in candidates:
-        if port not in taken and not _in_use(port, tailnet_addresses):
+        if port not in taken and not in_use(port, tailnet_addresses):
             return port
     raise PreviewError(
         f"Every port from {PORTS[0]} to {PORTS[-1]} is taken. Stop something that uses one."
     )
 
 
-def _in_use(port: int, tailnet_addresses: Collection[str]) -> bool:
+def in_use(port: int, tailnet_addresses: Collection[str]) -> bool:
+    """Whether any program listens on the port where it would clash with a preview."""
     # A listener on one address doesn't stop another address from being bound, so try each one
     # where a clash would matter.
     everywhere = ("0.0.0.0", "::")  # noqa: S104 - only bound for a moment, never listened on

@@ -12,8 +12,11 @@ A command-line tool for an always-on Mac. Coding agents working in separate Git 
 | `preview url [id]` | Prints the URL of a running preview |
 | `preview list` | Shows every preview |
 | `preview stop [id]` | Stops this worktree's preview, or the one with this ID |
+| `preview restart [id]` | Stops it, then starts it with the same command |
 
 `start`, `url` and `list` take `--json`.
+
+At most 6 previews run at once. To change that, put `max_running = 8` in `~/.config/preview/config.toml`.
 
 ## Development
 
