@@ -1,10 +1,13 @@
-import shlex
+import json
 import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
+
+from tests.fixtures import tailscale
+from tests.fixtures.projects import add_worktree, make_repository, write_program
 
 ROOT = Path(__file__).resolve().parents[2]
 LAUNCHER = ROOT / "dist" / "bin" / "preview"
@@ -19,22 +22,25 @@ def state(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def env(tmp_path: Path, state: Path) -> dict[str, str]:
+def tailscale_config(tmp_path: Path) -> Path:
+    """What the stand-in tailscale answers from, and changes."""
+    path = tmp_path / "tailscale.json"
+    tailscale.write_config(path)
+    return path
+
+
+@pytest.fixture
+def env(tmp_path: Path, state: Path, tailscale_config: Path) -> dict[str, str]:
     """A clean environment: temporary home and state, and the stand-in tailscale first on PATH."""
     programs = tmp_path / "bin"
-    programs.mkdir()
-    tailscale = programs / "tailscale"
-    script = ROOT / "tests" / "fixtures" / "tailscale.py"
-    tailscale.write_text(
-        f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(script))} "$@"\n'
-    )
-    tailscale.chmod(0o755)
+    write_program(programs / "tailscale", "tailscale.py")
     home = tmp_path / "home"
     home.mkdir()
     return {
         "HOME": str(home),
         "PATH": f"{programs}:/usr/bin:/bin",
         "PREVIEW_STATE_DIR": str(state),
+        "STAND_IN_TAILSCALE": str(tailscale_config),
     }
 
 
@@ -50,3 +56,13 @@ def preview(tmp_path: Path, env: dict[str, str]) -> Run:
         return result
 
     return run
+
+
+@pytest.fixture
+def worktree(tmp_path: Path) -> Path:
+    """A worktree of the repository `shop`, on branch `feature/cart`."""
+    return add_worktree(make_repository(tmp_path / "shop"), tmp_path / "cart", "feature/cart")
+
+
+def serve_entries(tailscale_config: Path) -> Any:
+    return json.loads(tailscale_config.read_text())["serve"]

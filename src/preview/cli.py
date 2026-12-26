@@ -1,10 +1,11 @@
 """The command line: parses arguments, runs one command, turns failures into messages."""
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 
-from preview import __version__
+from preview import __version__, previews, tailscale
 from preview.errors import PreviewError
 from preview.paths import state_dir
 from preview.registry import Preview, open_registry
@@ -14,8 +15,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "start":
+            return _start(args.json)
+        if args.command == "stop":
+            return _stop(args.id)
         if args.command == "list":
-            return _list()
+            return _list(args.json)
+        if args.command == "url":
+            return _url(args.id, args.json)
         parser.print_help()
         return 0
     except PreviewError as error:
@@ -23,6 +30,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise
         print(f"preview: {error}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        if args.debug:
+            raise
+        print("preview: Interrupted.", file=sys.stderr)
+        return 130
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -32,25 +44,95 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"preview {__version__}")
     parser.add_argument("--debug", action="store_true", help="show a stack trace on failure")
     commands = parser.add_subparsers(dest="command", metavar="<command>")
-    commands.add_parser("list", help="show every preview")
+    start = commands.add_parser("start", help="start this worktree's preview and print its URL")
+    stop = commands.add_parser("stop", help="stop this worktree's preview")
+    url = commands.add_parser("url", help="print the URL of this worktree's preview")
+    listing = commands.add_parser("list", help="show every preview")
+    for command in (stop, url):
+        command.add_argument("id", nargs="?", help="act on this preview instead")
+    for command in (start, url, listing):
+        command.add_argument("--json", action="store_true", help="print JSON")
     return parser
 
 
-def _list() -> int:
-    with open_registry(state_dir()) as registry:
-        previews = registry.all()
-    if not previews:
-        print("No previews.")
-        return 0
-    print(_table(previews))
+def _start(as_json: bool) -> int:
+    started = previews.start(state_dir())
+    if as_json:
+        print(json.dumps(_details(started.preview, "running", started.url)))
+    else:
+        verb = "was already running" if started.already_running else "is running"
+        print(f"{started.preview.id} {verb}.\n{started.url}")
     return 0
 
 
-def _table(previews: Sequence[Preview]) -> str:
-    rows = [("ID", "REPOSITORY", "BRANCH", "STATUS", "PORT", "WORKTREE")]
-    rows += [
-        (p.id, p.repository_name, p.branch, p.state, str(p.port), p.worktree) for p in previews
-    ]
+def _stop(preview_id: str | None) -> int:
+    stopped = previews.stop(state_dir(), preview_id)
+    if stopped is None:
+        print("This worktree has no preview.")
+        return 0
+    print(
+        {
+            "running": f"Stopped {stopped.preview.id}.",
+            "stopped": f"{stopped.preview.id} is not running.",
+            "crashed": f"{stopped.preview.id} had already ended, so nothing was signalled.",
+        }[stopped.was]
+    )
+    if stopped.warning:
+        print(f"preview: warning: {stopped.warning}", file=sys.stderr)
+    return 0
+
+
+def _url(preview_id: str | None, as_json: bool) -> int:
+    preview = previews.find(state_dir(), preview_id)
+    if preview is None:
+        raise PreviewError("This worktree has no preview. Run `preview start`.")
+    status = previews.status(preview)
+    if status != "running":
+        log = previews.log_path(state_dir(), preview)
+        hint = f" Its log: {log}" if status == "crashed" else ""
+        raise PreviewError(f"{preview.id} is {status}. Run `preview start` in its worktree.{hint}")
+    url = tailscale.tailnet().url(preview.port)
+    print(json.dumps(_details(preview, status, url)) if as_json else url)
+    return 0
+
+
+def _list(as_json: bool) -> int:
+    with open_registry(state_dir()) as registry:
+        items = [(preview, previews.status(preview)) for preview in registry.all()]
+    running = [preview for preview, status in items if status == "running"]
+    urls = {}
+    try:
+        tailnet = tailscale.tailnet() if running else None
+        urls = {preview.id: tailnet.url(preview.port) for preview in running if tailnet}
+    except PreviewError as error:
+        # The list is still useful without URLs.
+        print(f"preview: warning: No URLs shown. {error}", file=sys.stderr)
+    details = [_details(preview, status, urls.get(preview.id)) for preview, status in items]
+    if as_json:
+        print(json.dumps(details))
+    elif details:
+        print(_table(details))
+    else:
+        print("No previews.")
+    return 0
+
+
+def _details(preview: Preview, status: str, url: str | None) -> dict[str, str | int | None]:
+    """What the commands show of a preview, in the order of the list's columns."""
+    return {
+        "id": preview.id,
+        "repository": preview.repository_name,
+        "branch": preview.branch,
+        "status": status,
+        "port": preview.port,
+        "url": url,
+        "worktree": preview.worktree,
+    }
+
+
+def _table(details: Sequence[dict[str, str | int | None]]) -> str:
+    rows = [[name.upper() for name in details[0]]]
+    rows += [["-" if value is None else str(value) for value in item.values()] for item in details]
     widths = [max(len(row[column]) for row in rows) for column in range(len(rows[0]))]
     return "\n".join(
         "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()

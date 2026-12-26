@@ -57,6 +57,7 @@ class Preview:
 
 COLUMNS = ", ".join(field.name for field in fields(Preview))
 PLACEHOLDERS = ", ".join("?" for _ in fields(Preview))
+UPDATES = ", ".join(f"{field.name} = excluded.{field.name}" for field in fields(Preview))
 
 
 class Registry:
@@ -69,9 +70,23 @@ class Registry:
         )
         return [Preview(*row) for row in rows]
 
+    def by_id(self, preview_id: str) -> Preview | None:
+        return next((preview for preview in self.all() if preview.id == preview_id), None)
+
+    def by_worktree(self, worktree: str) -> Preview | None:
+        return next((preview for preview in self.all() if preview.worktree == worktree), None)
+
     def add(self, preview: Preview) -> None:
         self._connection.execute(
             f"INSERT INTO previews ({COLUMNS}) VALUES ({PLACEHOLDERS})",  # noqa: S608 - fixed names
+            astuple(preview),
+        )
+
+    def save(self, preview: Preview) -> None:
+        """Add a preview, or replace the one with the same ID."""
+        self._connection.execute(
+            f"INSERT INTO previews ({COLUMNS}) VALUES ({PLACEHOLDERS}) "  # noqa: S608 - fixed names
+            f"ON CONFLICT (id) DO UPDATE SET {UPDATES}",
             astuple(preview),
         )
 

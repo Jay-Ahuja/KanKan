@@ -23,13 +23,14 @@ def test_list_shows_a_preview_added_after_the_first_look(preview: Run, state: Pa
     after = preview("list")
     assert after.returncode == 0
     header, row = after.stdout.splitlines()
-    assert header.split() == ["ID", "REPOSITORY", "BRANCH", "STATUS", "PORT", "WORKTREE"]
+    assert header.split() == ["ID", "REPOSITORY", "BRANCH", "STATUS", "PORT", "URL", "WORKTREE"]
     assert row.split() == [
         added.id,
         "shop",
         "feature/long-branch-name",
         "stopped",
         "3456",
+        "-",
         added.worktree,
     ]
 

@@ -1,0 +1,167 @@
+"""Launching a server, proving that a process is ours, and ending it.
+
+Nothing is signalled unless it is proven ours (spec decisions 17 and 24).
+"""
+
+import contextlib
+import os
+import signal
+import subprocess
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from preview.errors import PreviewError
+
+# How long a group gets to end after TERM, and then after KILL.
+TERM_TIMEOUT = 10.0
+KILL_TIMEOUT = 5.0
+
+
+@dataclass(frozen=True)
+class Identity:
+    """What the registry records about a server's main process. All three must match."""
+
+    pid: int
+    group: int
+    started: str  # ISO 8601, UTC, whole seconds: sorts by time
+
+
+@dataclass(frozen=True)
+class Process:
+    identity: Identity
+    user: int
+
+
+def launch(
+    command: Sequence[str], folder: Path, env: Mapping[str, str], log: Path
+) -> subprocess.Popen[bytes]:
+    """Start a server in its own session, so that it outlives this terminal."""
+    log.parent.mkdir(mode=0o700, exist_ok=True)
+    descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND, 0o600)
+    try:
+        return subprocess.Popen(
+            command,
+            cwd=folder,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=descriptor,
+            stderr=descriptor,
+            start_new_session=True,
+        )
+    except OSError as error:
+        raise PreviewError(f"Can't run {command[0]}: {error.strerror}") from error
+    finally:
+        os.close(descriptor)
+
+
+def snapshot() -> list[Process]:
+    """Every process on this Mac, without those that have ended but were not collected yet."""
+    result = subprocess.run(
+        ["/bin/ps", "-axo", "pid=,pgid=,uid=,stat=,lstart="],
+        # Start times are printed in the local language and time zone. Fix both.
+        env={"LC_ALL": "C", "TZ": "UTC"},
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise PreviewError(f"Can't list processes: {result.stderr.strip()}")
+    processes = []
+    for line in result.stdout.splitlines():
+        pid, group, user, status, started = line.split(None, 4)
+        if status.startswith("Z"):
+            continue
+        moment = datetime.strptime(started.strip(), "%a %b %d %H:%M:%S %Y").replace(tzinfo=UTC)
+        processes.append(Process(Identity(int(pid), int(group), moment.isoformat()), int(user)))
+    return processes
+
+
+def find(pid: int) -> Identity | None:
+    return next((p.identity for p in snapshot() if p.identity.pid == pid), None)
+
+
+def is_running(identity: Identity) -> bool:
+    return find(identity.pid) == identity
+
+
+def end_group(identity: Identity, worktree: Path) -> bool:
+    """End a server's whole process group. False if it had already ended.
+
+    Fails without signalling anything when processes remain that can't be proven ours.
+    """
+    processes = snapshot()
+    main = next((p.identity for p in processes if p.identity.pid == identity.pid), None)
+    if main is not None:
+        if main != identity:
+            # The PID was reused. macOS never reuses one while its old group has members, so
+            # nothing of ours is left.
+            return False
+    else:
+        remaining = [p for p in processes if p.identity.group == identity.group]
+        if not remaining:
+            return False
+        unproven = _unproven(remaining, identity, worktree)
+        if unproven:
+            raise PreviewError(
+                "The main process is gone, and these processes of its group can't be proven to "
+                f"belong to it, so they were left alone: {', '.join(map(str, unproven))}. "
+                "Check them, and end them yourself if they are yours."
+            )
+    # A group number can't be reused while the group has members, so KILL, which is only sent
+    # while some remain, reaches the same group that TERM did.
+    for number, timeout in ((signal.SIGTERM, TERM_TIMEOUT), (signal.SIGKILL, KILL_TIMEOUT)):
+        _signal(identity.group, number)
+        deadline = time.monotonic() + timeout
+        while _has_members(identity.group):
+            if time.monotonic() > deadline:
+                break
+            time.sleep(0.05)
+        else:
+            return True
+    raise PreviewError(f"Process group {identity.group} is still running after KILL.")
+
+
+def _unproven(remaining: Sequence[Process], identity: Identity, worktree: Path) -> list[int]:
+    """PIDs of a group without its main process that don't pass every check of decision 24."""
+    folders = _working_folders([p.identity.pid for p in remaining])
+    unproven = [
+        p.identity.pid
+        for p in remaining
+        if p.user != os.getuid()
+        or p.identity.started < identity.started
+        or not folders.get(p.identity.pid, Path("/")).is_relative_to(worktree)
+    ]
+    # One that ended meanwhile has no folder any more, and needs no proof.
+    current = {p.identity.pid for p in snapshot()}
+    return [pid for pid in unproven if pid in current]
+
+
+def _working_folders(pids: Sequence[int]) -> dict[int, Path]:
+    result = subprocess.run(
+        ["/usr/sbin/lsof", "-w", "-a", "-d", "cwd", "-Fpn", "-p", ",".join(map(str, pids))],
+        env={"LC_CTYPE": "UTF-8"},  # otherwise it escapes other letters than ASCII
+        capture_output=True,
+        text=True,
+    )
+    folders = {}
+    pid = 0
+    # Fields come one to a line: p<pid>, fcwd, n<folder>.
+    for line in result.stdout.splitlines():
+        if line.startswith("p"):
+            pid = int(line[1:])
+        elif line.startswith("n"):
+            folders[pid] = Path(line[1:])
+    return folders
+
+
+def _has_members(group: int) -> bool:
+    return any(p.identity.group == group for p in snapshot())
+
+
+def _signal(group: int, number: signal.Signals) -> None:
+    # It may have ended first (macOS says "not permitted" for a group of ended processes). If any
+    # member really remains, the caller sees it and reports it.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(group, number)
