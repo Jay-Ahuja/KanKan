@@ -39,8 +39,11 @@ def launch(
     command: Sequence[str], folder: Path, env: Mapping[str, str], log: Path
 ) -> subprocess.Popen[bytes]:
     """Start a server in its own session, so that it outlives this terminal."""
-    log.parent.mkdir(mode=0o700, exist_ok=True)
-    descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND, 0o600)
+    try:
+        log.parent.mkdir(mode=0o700, exist_ok=True)
+        descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND, 0o600)
+    except OSError as error:
+        raise PreviewError(f"Can't write the log {log}: {error.strerror}") from error
     try:
         return subprocess.Popen(
             command,

@@ -70,6 +70,12 @@ def serve_config() -> ServeConfig:
 
 
 def add_entry(port: int) -> None:
+    """Add the port's Serve entry. Fails if it has one: adding would replace it."""
+    if port in serve_config().ports():
+        raise PreviewError(
+            f"In the meantime someone else added a Serve entry on port {port}. "
+            "Run `preview start` again to use another port."
+        )
     _run("serve", "--bg", f"--https={port}", _target(port))
 
 

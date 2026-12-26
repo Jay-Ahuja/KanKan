@@ -2,8 +2,10 @@
 
 import argparse
 import json
+import signal
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 
 from preview import __version__, previews, tailscale
 from preview.errors import PreviewError
@@ -30,11 +32,33 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise
         print(f"preview: {error}", file=sys.stderr)
         return 1
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as interruption:
         if args.debug:
             raise
-        print("preview: Interrupted.", file=sys.stderr)
+        # The notes say what could not be undone.
+        lines = ["preview: Interrupted.", *getattr(interruption, "__notes__", [])]
+        print("\n".join(lines), file=sys.stderr)
         return 130
+
+
+@contextmanager
+def _signals_as_interrupts() -> Iterator[None]:
+    """Treat TERM (an agent's time limit) and HUP (a closed terminal) like Ctrl-C.
+
+    By default they end Python on the spot, and a half-started server would be left behind.
+    A signal that is being ignored, as under nohup, stays ignored.
+    """
+    numbers = [
+        number
+        for number in (signal.SIGTERM, signal.SIGHUP)
+        if signal.getsignal(number) != signal.SIG_IGN
+    ]
+    before = {number: signal.signal(number, signal.default_int_handler) for number in numbers}
+    try:
+        yield
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -56,7 +80,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _start(as_json: bool) -> int:
-    started = previews.start(state_dir())
+    with _signals_as_interrupts():
+        started = previews.start(state_dir())
     if as_json:
         print(json.dumps(_details(started.preview, "running", started.url)))
     else:

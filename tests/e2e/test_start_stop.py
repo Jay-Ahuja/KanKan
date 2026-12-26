@@ -177,8 +177,13 @@ def test_a_refused_serve_entry_stops_the_server_again(
     assert only_preview(preview)["status"] == "stopped"
 
 
-def test_ctrl_c_during_start_undoes_it(
-    preview: Run, worktree: Path, env: dict[str, str], tailscale_config: Path
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_an_interrupted_start_is_undone(
+    preview: Run,
+    worktree: Path,
+    env: dict[str, str],
+    tailscale_config: Path,
+    number: signal.Signals,
 ) -> None:
     (worktree / "mode").write_text("silent")
     start = subprocess.Popen(
@@ -193,7 +198,7 @@ def test_ctrl_c_during_start_undoes_it(
     assert "preview stop" in busy.stderr
     assert alive(worktree, "server.pid")
 
-    start.send_signal(signal.SIGINT)
+    start.send_signal(number)
     _, stderr = start.communicate(timeout=20)
     assert (start.returncode, stderr) == (130, "preview: Interrupted.\n")
     assert not alive(worktree, "server.pid")

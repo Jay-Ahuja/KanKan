@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from preview import previews, processes, tailscale
-from preview.cli import main
+from preview.cli import _signals_as_interrupts, main
 from preview.errors import PreviewError
 from preview.git import Worktree
 from preview.registry import Preview, open_registry
@@ -233,6 +233,78 @@ def test_a_failed_undo_is_reported_with_the_first_failure(
     with pytest.raises(PreviewError, match=r"(?s)ended with exit code 1.*too.*no Tailscale"):
         previews.start(state, ready_timeout=5)
     assert previews.status(rows(state)[0]) == "crashed"
+
+
+def test_a_failed_undo_after_an_interruption_is_reported_too(
+    worktree: Path,
+    state: Path,
+    tailscale_config: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def interrupt(*_args: object) -> None:
+        raise KeyboardInterrupt
+
+    def refuse(port: int) -> None:
+        raise PreviewError("no Tailscale")
+
+    monkeypatch.setattr(previews, "_wait_until_ready", interrupt)
+    monkeypatch.setattr(tailscale, "remove_entry", refuse)
+    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    handlers = [signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGHUP)]
+    assert main(["start"]) == 130
+    assert handlers == [signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGHUP)]
+    error = capsys.readouterr().err
+    assert error.startswith("preview: Interrupted.\nUndoing the start failed too.")
+    assert "no Tailscale" in error
+    assert "Run `preview stop" in error
+
+
+def test_an_ignored_hangup_stays_ignored_during_a_start() -> None:
+    def interrupted_by(number: signal.Signals) -> bool:
+        try:
+            with _signals_as_interrupts():
+                os.kill(os.getpid(), number)
+        except KeyboardInterrupt:
+            return True
+        return False
+
+    before = signal.signal(signal.SIGHUP, signal.SIG_IGN)  # what nohup does
+    try:
+        assert not interrupted_by(signal.SIGHUP)
+        assert interrupted_by(signal.SIGTERM)
+    finally:
+        signal.signal(signal.SIGHUP, before)
+    assert interrupted_by(signal.SIGHUP)
+
+
+def test_an_entry_added_by_someone_else_during_a_start_is_left_alone(
+    worktree: Path, state: Path, tailscale_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wait = previews._wait_until_ready
+
+    def wait_and_add(process: subprocess.Popen[bytes], port: int, timeout: float) -> None:
+        wait(process, port, timeout)
+        write_config(tailscale_config, serve=with_entry(port, "http://127.0.0.1:9999"))
+
+    monkeypatch.setattr(previews, "_wait_until_ready", wait_and_add)
+    with pytest.raises(PreviewError, match="someone else added a Serve entry"):
+        previews.start(state)
+    [row] = rows(state)
+    assert row.state == "stopped"
+    assert not running(worktree)
+    assert serve(tailscale_config) == with_entry(row.port, "http://127.0.0.1:9999")
+
+
+def test_a_log_that_cannot_be_written_is_reported(
+    worktree: Path, state: Path, tailscale_config: Path
+) -> None:
+    state.mkdir()
+    (state / "logs").touch()
+    with pytest.raises(PreviewError, match="Can't write the log"):
+        previews.start(state)
+    assert not (worktree / "server.pid").exists()
+    assert rows(state)[0].state == "stopped"
 
 
 @pytest.mark.parametrize("cut_off", [False, True])

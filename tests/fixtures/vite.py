@@ -43,9 +43,9 @@ def main() -> None:
     parser.add_argument("--strictPort", action="store_true", required=True)
     args = parser.parse_args()
     mode = Path("mode").read_text() if Path("mode").exists() else ""
-    if mode == "ignores-term":
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    # Inherits an ignored TERM, as a real child would.
+    lifetime = threading.Timer(LIFETIME, os._exit, [1])
+    lifetime.daemon = True
+    lifetime.start()
     child = subprocess.Popen(["/bin/sleep", str(LIFETIME)])
     Path("child.pid").write_text(str(child.pid))
     Path("server.pid").write_text(str(os.getpid()))
@@ -56,7 +56,6 @@ def main() -> None:
     if mode == "silent":
         server.socket.close()
         signal.pause()
-    threading.Timer(LIFETIME, os._exit, [1]).start()
     server.serve_forever()
 
 

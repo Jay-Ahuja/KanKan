@@ -24,7 +24,7 @@ Example: Next.js (App Router) + TypeScript + Tailwind + shadcn/ui, Postgres via 
 
 `dist/bin/preview` → `cli.main` → one command → `open_registry(state_dir())`, which creates or upgrades the file → text on stdout. A `PreviewError` becomes a message on stderr and exit code 1. Nothing of `preview` keeps running between commands.
 
-`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers and the Serve entry exists. Any failure or Ctrl-C ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
+`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers and the Serve entry exists. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
 
 ## Gotchas
 
@@ -51,6 +51,8 @@ True today, will break later. /callista:handoff raises these when the next step 
 - Whatever answers on the chosen port is our server. Its process group and listening address aren't checked yet. Breaks at: another program taking the port during a start, or a server listening beyond 127.0.0.1 (milestone 2).
 - After a reboot `list` says crashed, not stopped, and a deleted worktree isn't marked orphaned. Breaks at: milestone 4.
 - macOS doesn't give a PID to a new process while a group with that number still has members. From knowledge of its source, not tested. `processes.py` relies on it to send KILL to the same group as TERM.
+- This Mac's Tailscale name doesn't change while a preview has a Serve entry. `is_ours` accepts any name, but `serve ... off` probably acts on the current one, so `stop` could keep failing. Untested. Breaks at: renaming the Mac or the tailnet.
+- Entries of a `tailscale serve` running in the foreground are probably stored outside the top-level `TCP` and `Web`, so only the port check on the Tailscale address would notice them. Untested.
 - `AllowFunnel` in the Serve configuration maps `name:port` to true. From Tailscale's source, never observed, because Funnel stays off.
 - The tailnet's access rules admit only people the user trusts. Breaks at: sharing the tailnet or this machine.
 - `/usr/local/bin/python3` stays at 3.11 or newer. Breaks at: a Python change or removal.

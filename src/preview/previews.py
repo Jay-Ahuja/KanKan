@@ -200,6 +200,7 @@ def _launch(
             _end(registry, preview)
         except PreviewError as undo_error:
             problems.append(f"Undoing the start failed too. {undo_error}")
+            error.add_note(problems[-1])
         if not isinstance(error, PreviewError):
             raise
         if process:
