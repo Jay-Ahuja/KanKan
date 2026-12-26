@@ -126,7 +126,8 @@ def test_the_server_outlives_the_terminal_that_started_it(
     # `script` gives the shell a real terminal. When the shell ends, the terminal hangs up on
     # every process of its session: `canary` shows that it does.
     canary = tmp_path / "canary.pid"
-    command = f'tty; /bin/sleep 60 & echo $! > "{canary}"; "{LAUNCHER}" start'
+    show_terminals = f'/bin/ps -o tty= -p "$(cat server.pid)" -p "$(cat "{canary}")"'
+    command = f'/bin/sleep 60 & echo $! > "{canary}"; "{LAUNCHER}" start; {show_terminals}'
     result = subprocess.run(
         ["/usr/bin/script", "-q", "/dev/null", "/bin/sh", "-c", command],
         cwd=worktree,
@@ -136,8 +137,11 @@ def test_the_server_outlives_the_terminal_that_started_it(
         text=True,
         timeout=30,
     )
-    assert "/dev/ttys" in result.stdout
     assert NAME in result.stdout
+    # The canary belongs to the terminal, and the server to none ("??").
+    terminals = sorted(line.strip() for line in result.stdout.splitlines()[-2:])
+    assert terminals[0] == "??"
+    assert terminals[1].startswith("ttys")
     deadline = time.monotonic() + 5
     while alive(tmp_path, "canary.pid") and time.monotonic() < deadline:
         time.sleep(0.05)

@@ -4,7 +4,16 @@
 
 A command-line tool for an always-on Mac. Coding agents working in separate Git worktrees use it to start dev servers and get back an HTTPS link that only devices on your Tailscale network can open.
 
-**Status:** early. Only `preview list` works so far. The plan is in [docs/specs/01-preview-cli.md](docs/specs/01-preview-cli.md).
+**Status:** early. It starts Vite projects only, and there is no installer yet. The plan is in [docs/specs/01-preview-cli.md](docs/specs/01-preview-cli.md).
+
+| Command | What it does |
+| ------- | ------------ |
+| `preview start` | Starts this worktree's dev server and prints its URL |
+| `preview url [id]` | Prints the URL of a running preview |
+| `preview list` | Shows every preview |
+| `preview stop [id]` | Stops this worktree's preview, or the one with this ID |
+
+`start`, `url` and `list` take `--json`.
 
 ## Development
 

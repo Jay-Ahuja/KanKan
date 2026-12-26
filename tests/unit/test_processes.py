@@ -13,6 +13,7 @@ import pytest
 
 from preview import processes
 from preview.errors import PreviewError
+from preview.previews import _kill_unrecorded
 from preview.processes import Identity, end_group, find, is_running
 
 Launch = Callable[[str, Path], tuple[subprocess.Popen[bytes], Identity]]
@@ -148,6 +149,26 @@ def test_a_child_that_ends_during_the_check_needs_no_proof(
     monkeypatch.setattr(processes, "_working_folders", end_child)
     end_group(identity, tmp_path)
     assert find(child) is None
+
+
+def test_a_group_that_ended_just_before_the_signal_is_no_failure(
+    launch: Launch, tmp_path: Path
+) -> None:
+    process, _ = launch("until [ -e release ]; do /bin/sleep 0.02; done; exit 3", tmp_path)
+    (tmp_path / "release").touch()
+    deadline = time.monotonic() + 5
+    while find(process.pid):
+        assert time.monotonic() < deadline, "an ended process still counts as running"
+        time.sleep(0.02)
+    # Ended but not collected: macOS refuses the signal.
+    with pytest.raises(PermissionError):
+        os.killpg(process.pid, signal.SIGTERM)
+    processes._signal(process.pid, signal.SIGTERM)
+    assert _kill_unrecorded(process) == 3
+    # Collected: the group is gone altogether.
+    with pytest.raises(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
+    processes._signal(process.pid, signal.SIGTERM)
 
 
 def test_a_program_that_cannot_run_is_reported(tmp_path: Path) -> None:

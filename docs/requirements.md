@@ -16,12 +16,12 @@ Status: approved. Source of truth: docs/specs/01-preview-cli.md
 
 ## Acceptance criteria
 
-- [ ] AC1: `start` in a Vite worktree returns an HTTPS URL that loads the page, and the server outlives the terminal that started it [e2e]
-- [ ] AC2: `stop` ends the whole process group and removes only its own Serve entry [e2e]
+- [x] AC1: `start` in a Vite worktree returns an HTTPS URL that loads the page, and the server outlives the terminal that started it [e2e]
+- [x] AC2: `stop` ends the whole process group and removes only its own Serve entry [e2e]
 - [ ] AC3: 20 simultaneous allocations give 20 different ports, skipping busy, registered and Serve-configured ones [unit]
 - [ ] AC4: Two simultaneous starts in one worktree give one server and one URL [e2e]
 - [ ] AC5: At the cap, `start` fails, lists what is running and stops nothing [unit]
-- [ ] AC6: A reused PID or a start-time mismatch is never signalled [unit]
+- [x] AC6: A reused PID or a start-time mismatch is never signalled [unit]
 - [ ] AC7: A failed or timed-out start leaves no process, Serve entry or running record [e2e]
 - [ ] AC8: A server listening beyond 127.0.0.1 is stopped and `start` fails [e2e]
 - [ ] AC9: Each listed framework is detected with the right command; ambiguous or unknown projects fail with guidance [unit]
@@ -33,7 +33,7 @@ Status: approved. Source of truth: docs/specs/01-preview-cli.md
 - [ ] AC15: `cleanup` removes orphans and leftovers, and leaves healthy previews and unrelated processes alone; `--dry-run` changes nothing [e2e]
 - [ ] AC16: `logs` shows and follows output, and logs stay within their limits [unit]
 - [ ] AC17: Without an ID, stop and restart touch only the current worktree's preview [unit]
-- [ ] AC18: With Tailscale disconnected, `start` launches nothing [unit]
+- [x] AC18: With Tailscale disconnected, `start` launches nothing [unit]
 - [ ] AC19: Install, reinstall and uninstall work without sudo and keep other text in the agent files [unit]
 - [ ] AC20: Two worktrees run together, both URLs work, and stopping one leaves the other working: sample apps, then daydreamer [e2e]
 - [ ] AC21: The Serve entries on 443 and 10443 are identical before and after the full test run, and Funnel is off [e2e]

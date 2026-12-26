@@ -158,7 +158,11 @@ def test_start_restores_a_running_previews_missing_entry(
     write_config(tailscale_config)
     assert previews.start(state) == replace(started, already_running=True)
     assert serve(tailscale_config) == added
-    previews.stop(state)
+    # Stop has nothing to warn about when the entry is already gone.
+    write_config(tailscale_config)
+    stopped = previews.stop(state)
+    assert stopped is not None
+    assert (stopped.was, stopped.warning) == ("running", None)
 
 
 def test_a_failed_removal_is_kept_for_the_next_stop(
@@ -227,7 +231,7 @@ def test_a_failed_undo_is_reported_with_the_first_failure(
     monkeypatch.setattr(tailscale, "remove_entry", refuse)
     (worktree / "mode").write_text("exits")
     with pytest.raises(PreviewError, match=r"(?s)ended with exit code 1.*too.*no Tailscale"):
-        previews.start(state)
+        previews.start(state, ready_timeout=5)
     assert previews.status(rows(state)[0]) == "crashed"
 
 

@@ -151,12 +151,12 @@ Precedence, highest first: `PORT` and `HOST` set by `preview`, `env`, worktree e
 
 ## Acceptance criteria
 
-- [ ] AC1: `start` in a Vite worktree returns an HTTPS URL that loads the page, and the server outlives the terminal that started it [e2e]
-- [ ] AC2: `stop` ends the whole process group and removes only its own Serve entry [e2e]
+- [x] AC1: `start` in a Vite worktree returns an HTTPS URL that loads the page, and the server outlives the terminal that started it [e2e]
+- [x] AC2: `stop` ends the whole process group and removes only its own Serve entry [e2e]
 - [ ] AC3: 20 simultaneous allocations give 20 different ports, skipping busy, registered and Serve-configured ones [unit]
 - [ ] AC4: Two simultaneous starts in one worktree give one server and one URL [e2e]
 - [ ] AC5: At the cap, `start` fails, lists what is running and stops nothing [unit]
-- [ ] AC6: A reused PID or a start-time mismatch is never signalled [unit]
+- [x] AC6: A reused PID or a start-time mismatch is never signalled [unit]
 - [ ] AC7: A failed or timed-out start leaves no process, Serve entry or running record [e2e]
 - [ ] AC8: A server listening beyond 127.0.0.1 is stopped and `start` fails [e2e]
 - [ ] AC9: Each listed framework is detected with the right command; ambiguous or unknown projects fail with guidance [unit]
@@ -168,7 +168,7 @@ Precedence, highest first: `PORT` and `HOST` set by `preview`, `env`, worktree e
 - [ ] AC15: `cleanup` removes orphans and leftovers, and leaves healthy previews and unrelated processes alone; `--dry-run` changes nothing [e2e]
 - [ ] AC16: `logs` shows and follows output, and logs stay within their limits [unit]
 - [ ] AC17: Without an ID, stop and restart touch only the current worktree's preview [unit]
-- [ ] AC18: With Tailscale disconnected, `start` launches nothing [unit]
+- [x] AC18: With Tailscale disconnected, `start` launches nothing [unit]
 - [ ] AC19: Install, reinstall and uninstall work without sudo and keep other text in the agent files [unit]
 - [ ] AC20: Two worktrees run together, both URLs work, and stopping one leaves the other working: sample apps, then daydreamer [e2e]
 - [ ] AC21: The Serve entries on 443 and 10443 are identical before and after the full test run, and Funnel is off [e2e]
@@ -192,7 +192,7 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 ## Risks and assumptions
 
 - Vite and Create React App also check hostnames. How `preview` handles that is under Rules and edge cases; prove it through a real URL in milestones 1 (Vite) and 3 (Create React App).
-- An app on 127.0.0.1 and Tailscale Serve share a port number. Both can listen at once (see Facts); milestone 1's live test proves a whole request.
+- An app on 127.0.0.1 and Tailscale Serve share a port number. Proven with real Vite 8.4.6 and a whole request on 2026-12-26 (`tests/live/test_vite.py`), Vite's hostname check included.
 - Codex's sandbox may block writing the registry, opening ports or reaching Tailscale. The agent instructions must say to request permission to run `preview` outside it. The user checks this by hand after installing; it doesn't block milestone 5.
 - Building this spec never runs `./install.sh` against the real home folder. The user installs it after merging.
 - The user must open one URL on the iPhone and one on the MacBook; the Mac mini can't prove that by itself.
@@ -235,6 +235,11 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 29 | Vite's hostname check? | Allow only this Mac's Tailscale name, through Vite's environment variable. | agent |
 | 30 | Who checks Codex's sandbox? | The user, after installing. It doesn't block milestone 5. | user |
 | 31 | Does the build install `preview` for real? | No. The installer is tested in a temporary home; the user runs `./install.sh` after merging. | user |
+| 32 | Which command starts a detected Vite project? | `node_modules/.bin/vite --host 127.0.0.1 --port <port> --strictPort` in the worktree's root, not `npm run dev`: the recorded process is then the server itself. Flags written in the project's `dev` script don't apply; a custom command (milestone 3) covers that. | agent (unattended) |
+| 33 | When does `--json` (decision 21) arrive? | With the commands themselves, in milestone 1. Milestone 4 adds the columns it adds to `list`. | agent (unattended) |
+| 34 | `start` with a running server whose Serve entry is gone or changed? | Gone: add it again, so that the printed URL works. Changed by someone else: fail, leave both alone and suggest `stop`. | agent (unattended) |
+| 35 | `stop` can't remove the Serve entry? | The server is stopped, `stop` fails with the reason, and the record stays so that the next `stop` or `start` tries again. | agent (unattended) |
+| 36 | When does Tailscale count as connected? | `BackendState` is `Running` and this Mac is `Online`. | agent (unattended) |
 
 ## Open questions
 
