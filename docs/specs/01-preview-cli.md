@@ -1,6 +1,6 @@
 # 01 — `preview`: private preview deployment manager
 
-Status: approved · Created: 2026-12-26 · Spec owner: user
+Status: building · Created: 2026-12-26 · Spec owner: user
 Written by /callista:interview. /callista:build, /callista:parallel-plan and the reviewer read it. If something changes during building, update this spec and say so in the Decision log.
 
 ## Summary
