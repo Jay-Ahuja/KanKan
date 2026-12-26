@@ -1,0 +1,122 @@
+"""The registry: one SQLite file with one row per preview."""
+
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import astuple, dataclass, fields
+from pathlib import Path
+
+from preview.errors import PreviewError
+
+FILE_NAME = "registry.sqlite3"
+
+# One entry per schema version. Append; never edit an entry that has been released.
+MIGRATIONS = [
+    """
+    CREATE TABLE previews (
+        id TEXT PRIMARY KEY,
+        worktree TEXT NOT NULL UNIQUE,
+        repository_path TEXT NOT NULL,
+        repository_name TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        app_dir TEXT NOT NULL,
+        framework TEXT NOT NULL,
+        command TEXT NOT NULL,
+        port INTEGER NOT NULL UNIQUE CHECK (port BETWEEN 3000 AND 3999),
+        pid INTEGER,
+        process_group INTEGER,
+        process_started TEXT,
+        state TEXT NOT NULL CHECK (state IN ('starting', 'running', 'stopped')),
+        created_at TEXT NOT NULL,
+        started_at TEXT
+    )
+    """,
+]
+
+
+@dataclass(frozen=True)
+class Preview:
+    """One registry row. Field names and order match the table's columns."""
+
+    id: str
+    worktree: str
+    repository_path: str
+    repository_name: str
+    branch: str
+    app_dir: str
+    framework: str
+    command: str
+    port: int
+    pid: int | None
+    process_group: int | None
+    process_started: str | None
+    state: str
+    created_at: str
+    started_at: str | None
+
+
+COLUMNS = ", ".join(field.name for field in fields(Preview))
+PLACEHOLDERS = ", ".join("?" for _ in fields(Preview))
+
+
+class Registry:
+    def __init__(self, connection: sqlite3.Connection) -> None:
+        self._connection = connection
+
+    def all(self) -> list[Preview]:
+        rows = self._connection.execute(
+            f"SELECT {COLUMNS} FROM previews ORDER BY repository_name, branch, id"  # noqa: S608 - fixed names
+        )
+        return [Preview(*row) for row in rows]
+
+    def add(self, preview: Preview) -> None:
+        self._connection.execute(
+            f"INSERT INTO previews ({COLUMNS}) VALUES ({PLACEHOLDERS})",  # noqa: S608 - fixed names
+            astuple(preview),
+        )
+
+
+@contextmanager
+def open_registry(state_dir: Path) -> Iterator[Registry]:
+    """Open the registry, creating or upgrading it. Only this account can read it."""
+    path = state_dir / FILE_NAME
+    try:
+        state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        state_dir.chmod(0o700)
+        path.touch(mode=0o600)
+        path.chmod(0o600)
+        # isolation_level=None: transactions are always explicit.
+        connection = sqlite3.connect(path, timeout=10, isolation_level=None)
+    except (OSError, sqlite3.Error) as error:
+        raise PreviewError(f"Can't open the registry at {path}: {error}") from error
+    try:
+        _migrate(connection)
+        yield Registry(connection)
+    except sqlite3.DatabaseError as error:
+        raise PreviewError(f"Can't use the registry at {path}: {error}") from error
+    finally:
+        connection.close()
+
+
+def _migrate(connection: sqlite3.Connection) -> None:
+    if _version(connection) == len(MIGRATIONS):
+        return
+    # Take the write lock, then look again: another process may have upgraded it meanwhile.
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        version = _version(connection)
+        if version > len(MIGRATIONS):
+            raise PreviewError(
+                "The registry was written by a newer version of preview. Install that version."
+            )
+        for migration in MIGRATIONS[version:]:
+            connection.execute(migration)
+        connection.execute(f"PRAGMA user_version = {len(MIGRATIONS)}")
+        connection.execute("COMMIT")
+    except BaseException:
+        connection.execute("ROLLBACK")
+        raise
+
+
+def _version(connection: sqlite3.Connection) -> int:
+    return int(connection.execute("PRAGMA user_version").fetchone()[0])

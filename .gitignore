@@ -24,3 +24,8 @@ prototypes/
 
 # /template-sync review material (deleted after a sync)
 .template-sync/
+
+# Python tools, and the development registry (make seed, make run)
+.mypy_cache/
+.ruff_cache/
+.preview-dev/

@@ -1,11 +1,8 @@
 ---
 paths:
-  - "**/tests/**/*"
-  - "**/test_*.py"
-  - "**/*.test.*"
-  - "**/*.spec.*"
-  - "e2e/**/*"
-  - "playwright.config.*"
+  - "tests/**/*"
+  - "scripts/seed.py"
+  - "pyproject.toml"
 ---
 
 Test observable behaviour, failure paths and regressions. Keep tests deterministic; never weaken an assertion to make it pass.
@@ -23,11 +20,11 @@ Test observable behaviour, failure paths and regressions. Keep tests determinist
 
 **Tests neither read real user state nor depend on it,** unit and e2e alike. Inject state, never the developer's own config. When a global resource the real app may hold (a hotkey, a port, a lock) is unavailable, say so in the failure. The unit test config points `APPDATA`, `LOCALAPPDATA`, `HOME`, `USERPROFILE` and `XDG_CONFIG_HOME` at a missing folder, so a forgotten injection fails everywhere, not only in CI.
 
-**Every test starts from a known state, built with the app's own code.** Create records with the seed module's helpers (one per main entity, such as `addBook(db, …)`), never hand-written SQL, so a new required field changes one function. Load sample data with `npm run db:seed` or a fixture that uses the app's migrations.
+**Every test starts from a known state, built with the app's own code.** Create records with the seed module's helpers (`add_preview(registry, …)` in scripts/seed.py), never hand-written SQL, so a new required field changes one function. Load sample data with `make seed` or a fixture that uses the app's migrations.
 
 **Generated or imported data is code.** On every committed output, test the invariants (required fields non-empty, keys unique, references resolve, nothing that gives the answer away) and spot-check a sample against a trusted source; build counts prove nothing. Put a data fix or check where every output of the same source passes through. Before a saved format or schema changes, commit a real old-version file as a fixture; never regenerate it.
 
-**Browser (e2e) tests:**
+**Browser (e2e) tests** (this project has none; `make e2e` runs the built command instead):
 
 - Use the project's runner (`npm run e2e`), which starts the server with a fresh database. Never start, kill or reuse servers inside tests, or delete a database a running server has open.
 - Fixtures that reset state are automatic (`{ auto: true }`). Check for order dependence with `npm run e2e -- --repeat-each=2`.

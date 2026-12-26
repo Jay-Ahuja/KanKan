@@ -6,16 +6,17 @@ Template: https://github.com/Jay-Ahuja/callista v4.1.0
 
 <!-- Filled in by /callista:bootstrap-project. Keep every command exact and runnable from a fresh clone. -->
 
-- Install: `TODO`
-- Dev server: `TODO` (URL: TODO)
-- Test (unit): `TODO`
-- Test (browser/e2e): `TODO` (starts its own server with a fresh test database)
-- Screenshots for review: `TODO` (e.g. `npm run screens -- <path> <name> [--seed]`; saves to test-results/screenshots/)
-- Seed sample data: `TODO`
-- Lint: `TODO`
-- Typecheck: `TODO`
-- Build: `TODO`
-- All checks: `TODO`
+- Install: `make install` (creates `.venv` and turns on the pre-commit check)
+- Run from source: `make run ARGS="list"` (uses the development registry in `.preview-dev`, never the real one)
+- Test (unit): `make test`
+- Test (e2e): `make e2e` (builds first; runs the built command with a temporary state folder and a stand-in `tailscale`)
+- Test (live): `make live` (**uses this Mac's real Tailscale**; never part of the other commands or CI)
+- Screenshots for review: none, this app has no web interface. Show the command's output instead.
+- Seed sample data: `make seed` (add `STATE=<folder>` for another registry; refuses one that already has previews)
+- Lint: `make lint` · Format: `make format`
+- Typecheck: `make typecheck`
+- Build: `make build` (a runnable copy in `dist/`)
+- All checks: `make check` (format, lint, typecheck, unit tests)
 
 "Run checks" means lint, typecheck and unit tests with **zero errors and zero warnings**. Run e2e too when UI or routes changed. Fix failures before calling work done.
 
@@ -45,8 +46,8 @@ The skills come from the Callista plugin for Claude Code. In an agent that doesn
 Claude Code loads these by itself. In any other agent, read the file before you edit what it covers:
 
 - tests, test config: `.claude/rules/testing.md`
-- UI (components, pages, styles): `.claude/rules/frontend.md`
-- server, API, database: `.claude/rules/backend.md`
+- UI (components, pages, styles): `.claude/rules/frontend.md` (unused: there is no web interface)
+- the CLI and scripts (`src/`, `scripts/`): `.claude/rules/backend.md`
 
 ## Engineering rules
 
