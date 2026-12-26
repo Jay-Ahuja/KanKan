@@ -22,3 +22,5 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 - `/callista:architecture-review`: not run yet
 
 ## Last checked
+
+2026-12-26, from a fresh clone: `make check` (12 unit tests), `make build`, `make e2e` twice (5 tests), `make live` (3 read-only tests), `make seed`, `make run`. All passed with no warnings. CI has not run yet: nothing has been pushed.
