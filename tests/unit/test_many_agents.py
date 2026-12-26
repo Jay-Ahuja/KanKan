@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import os
 import re
 import signal
 import socket
@@ -16,6 +17,7 @@ from typing import Any
 import pytest
 
 from preview import ports, previews, processes, tailscale
+from preview.cli import main
 from preview.errors import PreviewError
 from preview.frameworks import App
 from preview.git import Worktree
@@ -240,14 +242,18 @@ def test_a_restart_keeps_its_place_under_the_cap(
     assert running(worktree)
 
 
-def test_a_restart_that_finds_no_port_ends_as_stopped(
+def test_without_a_free_port_a_start_records_nothing_and_a_restart_ends_as_stopped(
     worktree: Path, state: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    previews.start(state)
-
     def none_left(*_args: object) -> int:
         raise PreviewError("no port left")
 
+    with monkeypatch.context() as patch:
+        patch.setattr(ports, "pick", none_left)
+        with pytest.raises(PreviewError, match="no port left"):
+            previews.start(state)
+    assert rows(state) == []
+    previews.start(state)
     monkeypatch.setattr(ports, "pick", none_left)
     with pytest.raises(PreviewError, match="no port left"):
         previews.restart(state)
@@ -384,6 +390,110 @@ def test_only_loopback_addresses_are_accepted(
     found.add((address, 3200))
     with pytest.raises(PreviewError, match=re.escape(f"listens on {address}:3200,")):
         previews._check_listeners(1, 3100)
+
+
+@pytest.fixture
+def interrupted_while_ending(monkeypatch: pytest.MonkeyPatch) -> Callable[[signal.Signals], None]:
+    """Send this process a signal each time it is about to end a server."""
+    end_group = processes.end_group
+
+    def plan(number: signal.Signals) -> None:
+        def interrupt_and_end(*args: Any) -> bool:
+            os.kill(os.getpid(), number)
+            return end_group(*args)
+
+        monkeypatch.setattr(processes, "end_group", interrupt_and_end)
+
+    return plan
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_a_restart_interrupted_while_it_stops_the_server_finishes_stopping_it(
+    worktree: Path,
+    state: Path,
+    tailscale_config: Path,
+    servers: list[subprocess.Popen[bytes]],
+    interrupted_while_ending: Callable[[signal.Signals], None],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    number: signal.Signals,
+) -> None:
+    previews.start(state)
+    interrupted_while_ending(number)
+    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    assert main(["restart"]) == 130
+    assert capsys.readouterr().err == "preview: Interrupted.\n"
+    assert len(servers) == 1
+    assert not running(worktree)
+    assert json.loads(tailscale_config.read_text())["serve"] == SERVE_STATUS
+    assert [(row.state, row.pid) for row in rows(state)] == [("stopped", None)]
+
+
+def test_a_second_interruption_does_not_cut_off_the_undo(
+    worktree: Path,
+    state: Path,
+    tailscale_config: Path,
+    interrupted_while_ending: Callable[[signal.Signals], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check = previews._check_listeners
+
+    def check_then_interrupt(*args: int) -> None:
+        check(*args)
+        signal.raise_signal(signal.SIGINT)
+
+    monkeypatch.setattr(previews, "_check_listeners", check_then_interrupt)
+    interrupted_while_ending(signal.SIGINT)
+    with pytest.raises(KeyboardInterrupt):
+        previews.start(state)
+    assert not running(worktree)
+    assert not running(worktree, "child.pid")
+    assert json.loads(tailscale_config.read_text())["serve"] == SERVE_STATUS
+    assert [(row.state, row.pid) for row in rows(state)] == [("stopped", None)]
+
+
+def test_a_first_start_interrupted_before_the_launch_keeps_no_place_under_the_cap(
+    worktree: Path, state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def interrupt(*_args: object) -> None:
+        assert [row.state for row in rows(state)] == ["starting"]
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(previews, "_launch", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        previews.start(state)
+    assert [row.state for row in rows(state)] == ["stopped"]
+
+
+@pytest.mark.parametrize("command", ["restart", "start", "start --json"])
+def test_a_new_server_does_not_hide_that_its_old_entry_was_changed(
+    worktree: Path,
+    state: Path,
+    tailscale_config: Path,
+    servers: list[subprocess.Popen[bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    old = previews.start(state).preview
+    serve = json.loads(json.dumps(SERVE_STATUS))
+    add_entry(serve, NAME, old.port, "http://127.0.0.1:9999")
+    write_config(tailscale_config, serve=serve)
+    if command != "restart":
+        # It crashed, so start brings up a new one.
+        os.killpg(servers[0].pid, signal.SIGKILL)
+        servers[0].wait()
+    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    assert main(command.split()) == 0
+    output = capsys.readouterr()
+    [new] = rows(state)
+    assert new.port != old.port
+    assert f"https://{NAME}:{new.port}" in output.out
+    assert "warning" not in output.out
+    assert output.err == (
+        f"preview: warning: The Serve entry on port {old.port} was changed by someone else, "
+        "so it was left alone.\n"
+    )
 
 
 def test_an_interrupted_restart_leaves_nothing_running(

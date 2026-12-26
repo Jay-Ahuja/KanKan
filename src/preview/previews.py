@@ -10,8 +10,8 @@ import shlex
 import signal
 import subprocess
 import time
-from collections.abc import Collection
-from contextlib import AbstractContextManager
+from collections.abc import Collection, Iterable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,11 +32,26 @@ class PortTaken(PreviewError):
     """Another program took the reserved port. The start was undone, so another port can do."""
 
 
+@contextmanager
+def _uninterrupted() -> Iterator[None]:
+    """Finish ending a server before Ctrl-C, TERM or HUP can act. They do so right afterwards.
+
+    Never launch a server inside: it would inherit the blocked signals and ignore TERM.
+    """
+    held_back = {signal.SIGINT, signal.SIGTERM, signal.SIGHUP}
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, held_back)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+
 @dataclass(frozen=True)
 class Started:
     preview: Preview
     url: str
     already_running: bool
+    warning: str | None = None
 
 
 def start(state_dir: Path, ready_timeout: float = READY_TIMEOUT) -> Started:
@@ -104,9 +119,20 @@ def find(state_dir: Path, preview_id: str | None = None) -> Preview | None:
 
 def status(preview: Preview) -> str:
     """starting, running, stopped or crashed. Crashed is worked out, never stored."""
-    if preview.state == "stopped" or preview.pid is None or _is_running(preview):
-        return preview.state
-    return "crashed"
+    [(_, now)] = statuses([preview])
+    return now
+
+
+def statuses(previews: Iterable[Preview]) -> list[tuple[Preview, str]]:
+    """Each preview with its status, from a single look at the processes on this Mac."""
+    alive = processes.running()
+    return [
+        (
+            preview,
+            preview.state if preview.pid is None or _identity(preview) in alive else "crashed",
+        )
+        for preview in previews
+    ]
 
 
 def log_path(state_dir: Path, preview: Preview) -> Path:
@@ -147,9 +173,8 @@ def _require_room(registry: Registry, worktree: Worktree) -> None:
     cap = config.max_running()
     active = [
         (preview, now)
-        for preview in registry.all()
-        if preview.worktree != str(worktree.path)
-        and (now := status(preview)) in ("starting", "running")
+        for preview, now in statuses(registry.all())
+        if preview.worktree != str(worktree.path) and now in ("starting", "running")
     ]
     if len(active) >= cap:
         lines = [
@@ -164,11 +189,6 @@ def _identity(preview: Preview) -> Identity | None:
     if preview.pid is None or preview.process_group is None or preview.process_started is None:
         return None
     return Identity(preview.pid, preview.process_group, preview.process_started)
-
-
-def _is_running(preview: Preview) -> bool:
-    identity = _identity(preview)
-    return identity is not None and processes.is_running(identity)
 
 
 def _restore_entry(registry: Registry, port: int) -> None:
@@ -193,25 +213,37 @@ def _bring_up(
     ready_timeout: float,
 ) -> Started:
     """End what is left of the worktree's preview, if anything, and start it."""
-    if existing and existing.state != "stopped":
-        # As "starting" it keeps its place under the cap until the new server is recorded.
-        _end(registry, existing, then="starting")
+    warning = None
     retries = PORT_RETRIES
-    while True:
-        try:
+    try:
+        if existing and existing.state != "stopped":
+            # As "starting" it keeps its place under the cap until the new server is recorded.
+            _, warning = _end(registry, existing, then="starting")
+        while True:
             preview = _reserve(registry, worktree, app, existing, tailnet)
-        except BaseException:
-            if existing:
-                registry.save(_as_stopped(existing))
-            raise
-        try:
-            preview = _launch(registry, preview, tailnet, ready_timeout)
-            return Started(preview, tailnet.url(preview.port), already_running=False)
-        except PortTaken:
-            if retries == 0:
-                raise
-            retries -= 1
-            existing = preview
+            try:
+                preview = _launch(registry, preview, tailnet, ready_timeout)
+                url = tailnet.url(preview.port)
+                return Started(preview, url, already_running=False, warning=warning)
+            except PortTaken:
+                if retries == 0:
+                    raise
+                retries -= 1
+                existing = preview
+    except BaseException:
+        _give_up_place(registry, worktree)
+        raise
+
+
+@_uninterrupted()
+def _give_up_place(registry: Registry, worktree: Worktree) -> None:
+    """Free the place under the cap of a start that ended before it had a server on record.
+
+    A record with a PID stays as it is: the next start or stop needs it to end that server.
+    """
+    preview = registry.by_worktree(str(worktree.path))
+    if preview and preview.pid is None:
+        registry.save(_as_stopped(preview))
 
 
 def _reserve(
@@ -298,10 +330,11 @@ def _launch(
     except BaseException as error:
         problems = [str(error)]
         failure = PreviewError
-        if process and preview.pid is None and process.returncode is None:
-            _kill_unrecorded(process)
         try:
-            _end(registry, preview)
+            with _uninterrupted():
+                if process and preview.pid is None and process.returncode is None:
+                    _kill_unrecorded(process)
+                _end(registry, preview)
         except PreviewError as undo_error:
             problems.append(f"Undoing the start failed too. {undo_error}")
             error.add_note(problems[-1])
@@ -347,6 +380,7 @@ def _kill_unrecorded(process: subprocess.Popen[bytes]) -> int:
     return process.wait()
 
 
+@_uninterrupted()
 def _end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bool, str | None]:
     """End a preview's processes, remove its Serve entry and record the state `then`.
 

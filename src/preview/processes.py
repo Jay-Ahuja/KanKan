@@ -85,8 +85,8 @@ def find(pid: int) -> Identity | None:
     return next((p.identity for p in snapshot() if p.identity.pid == pid), None)
 
 
-def is_running(identity: Identity) -> bool:
-    return find(identity.pid) == identity
+def running() -> set[Identity]:
+    return {process.identity for process in snapshot()}
 
 
 def end_group(identity: Identity, worktree: Path) -> bool:

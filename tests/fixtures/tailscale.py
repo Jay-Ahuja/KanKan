@@ -69,7 +69,10 @@ def main(argv: list[str]) -> int:
             print(f"error: failed to remove web serve: {NO_ENTRY}", file=sys.stderr)
             return 1
         remove_entry(serve, NAME, int(removed[1]))
-    path.write_text(json.dumps(config))
+    # In one step, so that a command reading it meanwhile never sees half a file.
+    new = path.with_suffix(f".{os.getpid()}")
+    new.write_text(json.dumps(config))
+    new.replace(path)
     return 0
 
 

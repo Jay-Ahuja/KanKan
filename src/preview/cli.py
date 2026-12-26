@@ -89,6 +89,7 @@ def _start(as_json: bool) -> int:
         print(json.dumps(_details(started.preview, "running", started.url)))
     else:
         _print_started(started)
+    _print_warning(started.warning)
     return 0
 
 
@@ -96,7 +97,13 @@ def _restart(preview_id: str | None) -> int:
     with _signals_as_interrupts():
         started = previews.restart(state_dir(), preview_id)
     _print_started(started)
+    _print_warning(started.warning)
     return 0
+
+
+def _print_warning(warning: str | None) -> None:
+    if warning:
+        print(f"preview: warning: {warning}", file=sys.stderr)
 
 
 def _print_started(started: previews.Started) -> None:
@@ -116,8 +123,7 @@ def _stop(preview_id: str | None) -> int:
             "crashed": f"{stopped.preview.id} had already ended, so nothing was signalled.",
         }[stopped.was]
     )
-    if stopped.warning:
-        print(f"preview: warning: {stopped.warning}", file=sys.stderr)
+    _print_warning(stopped.warning)
     return 0
 
 
@@ -137,7 +143,7 @@ def _url(preview_id: str | None, as_json: bool) -> int:
 
 def _list(as_json: bool) -> int:
     with open_registry(state_dir()) as registry:
-        items = [(preview, previews.status(preview)) for preview in registry.all()]
+        items = previews.statuses(registry.all())
     running = [preview for preview, status in items if status == "running"]
     urls = {}
     try:

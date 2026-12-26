@@ -32,7 +32,7 @@ Three things keep commands that run at the same moment apart, always taken in th
 
 macOS drops a lock when its command ends, even when it is killed. So a record that says `starting` while its lock is free was left by a killed start, and the next `start` replaces it.
 
-`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers, `lsof` shows that its process group listens on that port and on loopback addresses only, and the Serve entry exists. If anything still uses the port after a failed start was undone, that is another program, and up to three more ports are tried. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
+`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers, `lsof` shows that its process group listens on that port and on loopback addresses only, and the Serve entry exists. If anything still uses the port after a failed start was undone, that is another program, and up to three more ports are tried. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder. These signals wait while a server is being ended, so a second one can't cut off the undo. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
 
 ## Gotchas
 
@@ -48,6 +48,7 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - Binding a port with `SO_REUSEADDR` on macOS succeeds while something listens on it at another address, and without it fails for a while after connections close. `ports.py` sets it and tries every address that matters.
 - `ps` prints start times in the local language and time zone. `processes.py` fixes both, or the same process would stop matching its record.
 - `os.killpg` on a group whose processes have ended but were not collected fails with "not permitted", not "no such process".
+- A program inherits blocked signals. `_uninterrupted` in `previews.py` uses that to shield `ps` and `tailscale` from Ctrl-C, but a server launched inside it would ignore TERM.
 - `lsof` escapes letters outside ASCII in paths unless `LC_CTYPE` is UTF-8.
 
 ## Assumptions
@@ -56,7 +57,8 @@ True today, will break later. /callista:handoff raises these when the next step 
 <!-- e.g. "'Today' is the server's local date: fine locally, wrong on a UTC server. Breaks at: deploy." -->
 
 - A server's listeners are checked once, when it first answers. One that opens another port later, or a UDP port, isn't noticed. Breaks at: a dev server that does.
-- A server's processes stay in the process group they were launched in. One that moves to its own group is not seen as ours: it fails the listener check, and an undo or stop can't end it. Breaks at: a custom command that starts a daemon (milestone 3).
+- A server's processes stay in the process group they were launched in. One that moves to its own group is not seen as ours: it looks like another program on the port, so `start` retries and can leave up to four of them, which no undo or stop can end. Breaks at: a custom command that starts a daemon (milestone 3).
+- A restarted server gets the environment of the shell that ran `restart`, `PWD` included, not that of the first start. Breaks at: agents with different environments, or tools that read `PWD`.
 - The Serve lock only covers `preview` commands. Someone else running `tailscale serve` in the moment between our check and our change isn't seen. Untested.
 - A start killed with KILL between recording the port and recording the PID leaves a `starting` record without a process. It counts towards the cap until that worktree's next `start`, `restart` or `stop`. Its server, if already launched, is unknown to the registry.
 - After a reboot `list` says crashed, not stopped, and a deleted worktree isn't marked orphaned. Breaks at: milestone 4.
