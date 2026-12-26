@@ -1,0 +1,202 @@
+"""Real Next.js, Flask and FastAPI worktrees, reached through this Mac's real Tailscale.
+
+They are installed in temporary folders with the very command that `preview start` prints. The
+spec approves these packages for sample apps.
+"""
+
+import base64
+import json
+import os
+import re
+import socket
+import ssl
+import subprocess
+import time
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pytest
+
+from tests.fixtures.projects import git, make_repository
+from tests.live.conftest import LAUNCHER, Run, open_url
+
+PAGE = "export default function Page() {{ return <h1>{}</h1> }}\n"
+PROJECTS = {
+    "next": {
+        "package.json": json.dumps(
+            {"dependencies": {"next": "16.5.3", "react": "^19", "react-dom": "^19"}}
+        ),
+        "app/layout.js": "export default function Layout({ children }) "
+        "{ return <html><body>{children}</body></html> }\n",
+        "app/page.js": PAGE.format("Hello from Next.js"),
+        "next.config.js": "module.exports = {}\n",
+    },
+    "flask": {
+        "requirements.txt": "flask>=3,<4\n",
+        "app.py": "from flask import Flask\n\napp = Flask(__name__)\n\n\n"
+        "@app.get('/')\ndef home():\n    return 'Hello from Flask'\n\n\n"
+        "@app.get('/broken')\ndef broken():\n    raise RuntimeError('on purpose')\n",
+    },
+    "fastapi": {
+        "requirements.txt": "fastapi<1\nuvicorn<1\n",
+        "main.py": "from fastapi import FastAPI\n\napp = FastAPI()\n\n\n"
+        "@app.get('/')\ndef home():\n    return 'Hello from FastAPI'\n",
+    },
+}
+
+
+@pytest.fixture(scope="module")
+def worktrees(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """One worktree per framework, all installed at the same time to save minutes."""
+    folder = tmp_path_factory.mktemp("frameworks")
+    env = os.environ | {
+        "PREVIEW_STATE_DIR": str(folder / "state"),
+        "npm_config_cache": str(folder / "npm-cache"),
+        "npm_config_audit": "false",
+        "npm_config_fund": "false",
+        "PIP_CACHE_DIR": str(folder / "pip-cache"),
+        "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+    }
+
+    def install(name: str) -> Path:
+        repository = make_repository(folder / name / "main", PROJECTS[name])
+        worktree = folder / name / "worktree"
+        git(repository, "worktree", "add", "--quiet", "-b", "feature", str(worktree))
+        refused = subprocess.run(
+            [str(LAUNCHER), "start"], cwd=worktree, env=env, capture_output=True, text=True
+        )
+        assert refused.returncode == 1
+        assert "not installed" in refused.stderr
+        command = refused.stderr.splitlines()[-1].strip()
+        result = subprocess.run(
+            ["/bin/sh", "-c", command], env=env, capture_output=True, text=True, timeout=240
+        )
+        assert result.returncode == 0, result.stderr
+        return worktree.resolve()
+
+    with ThreadPoolExecutor() as pool:
+        return dict(zip(PROJECTS, pool.map(install, PROJECTS), strict=True))
+
+
+def start(preview: Run, worktree: Path) -> tuple[str, str]:
+    """The URL, and what was printed besides it."""
+    started = preview(worktree, "start", "--json")
+    assert started.returncode == 0, started.stderr
+    return json.loads(started.stdout)["url"], started.stderr
+
+
+@pytest.mark.parametrize(
+    ("name", "file", "text"),
+    [("flask", "app.py", "Hello from Flask"), ("fastapi", "main.py", "Hello from FastAPI")],
+)
+def test_a_python_worktree_is_reachable_and_reloads(
+    preview: Run, worktrees: dict[str, Path], name: str, file: str, text: str
+) -> None:
+    worktree = worktrees[name]
+    url, warnings = start(preview, worktree)
+    assert warnings == ""
+    status, page = open_url(url)
+    assert (status, text in page) == ("200", True)
+    if name == "flask":
+        # Errors are shown without the debugger, in which any visitor could run code.
+        status, page = open_url(f"{url}/broken")
+        assert status == "500"
+        assert "EVALEX" not in page
+        assert "debugger" not in page.lower()
+        assert open_url(f"{url}/?__debugger__=yes&cmd=resource&f=debugger.js")[1] == text
+    source = worktree / file
+    source.write_text(source.read_text().replace("Hello from", "Changed in"))
+    deadline = time.monotonic() + 30
+    while (
+        "Changed in"
+        not in subprocess.run(["curl", "-s", url], capture_output=True, text=True).stdout
+    ):
+        assert time.monotonic() < deadline, "the change never showed"
+        time.sleep(0.5)
+    assert preview(worktree, "stop").returncode == 0
+    with pytest.raises(ConnectionRefusedError):
+        socket.create_connection(("127.0.0.1", urlsplit(url).port or 0), timeout=5)
+
+
+def live_reload_path(url: str) -> str:
+    """Where the page's own scripts connect to for live reload. Next.js versions differ."""
+    page = open_url(url)[1]
+    scripts = set(re.findall(r'"(/_next/static/[^"\\]+\.js[^"\\]*)"', page))
+    assert scripts, page
+    text = "\n".join(open_url(f"{url}{script}")[1] for script in sorted(scripts))
+    paths: set[str] = set(re.findall(r"/_next/[\w-]*hmr\b[\w-]*", text))
+    assert len(paths) == 1, (paths, set(re.findall(r".{0,60}hmr.{0,60}", text)))
+    request = re.search(r'__next_r\s*=\s*"([^"]+)"', page)
+    return paths.pop() + (f"?id={request[1]}" if request else "")
+
+
+@contextmanager
+def live_reload(url: str, path: str) -> Iterator[tuple[int, Iterator[str]]]:
+    """Open Next.js's live-reload connection as a page opened at this URL does.
+
+    Gives the status of the answer (101 when accepted) and the messages that follow.
+    """
+    host = urlsplit(url).hostname or ""
+    # macOS keeps its CA certificates here. This Mac's python3 doesn't look there by itself.
+    context = ssl.create_default_context(cafile="/etc/ssl/cert.pem")
+    plain = socket.create_connection((host, urlsplit(url).port or 0), timeout=30)
+    with context.wrap_socket(plain, server_hostname=host) as connection:
+        request = [
+            f"GET {path} HTTP/1.1",
+            f"Host: {urlsplit(url).netloc}",
+            f"Origin: {url}",
+            "Connection: Upgrade",
+            "Upgrade: websocket",
+            "Sec-WebSocket-Version: 13",
+            f"Sec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}",
+        ]
+        connection.sendall("\r\n".join([*request, "", ""]).encode())
+        with connection.makefile("rb") as stream:
+            status = int(stream.readline().split()[1])
+            while stream.readline().strip():
+                pass
+
+            def messages() -> Iterator[str]:
+                while True:
+                    _, size = stream.read(2)
+                    if size >= 126:
+                        size = int.from_bytes(stream.read(2 if size == 126 else 8))
+                    yield stream.read(size).decode(errors="replace")
+
+            yield status, messages()
+
+
+def test_next_live_reload_works_once_the_printed_line_is_added(
+    preview: Run, worktrees: dict[str, Path]
+) -> None:
+    worktree = worktrees["next"]
+    url, warnings = start(preview, worktree)
+    status, page = open_url(url)
+    assert (status, "Hello from Next.js" in page) == ("200", True)
+    line = warnings.splitlines()[-1].strip()
+    assert line == f'allowedDevOrigins: ["{urlsplit(url).hostname}"],'
+    from_page = f"Origin: {url}"
+    probe = f"{url}/_next/static/anything.js"
+    assert (open_url(probe, from_page)[0], open_url(probe)[0]) == ("403", "404")
+    with live_reload(url, live_reload_path(url)) as (answer, _):
+        # Next.js hangs up instead of answering, which Tailscale turned into 502 on 2026-12-26.
+        assert answer != 101
+
+    (worktree / "next.config.js").write_text(f"module.exports = {{\n  {line}\n}}\n")
+    restarted = preview(worktree, "restart")
+    assert (restarted.returncode, restarted.stderr) == (0, "")
+    assert "Hello from Next.js" in open_url(url)[1]
+    assert open_url(probe, from_page)[0] == "404"
+    with live_reload(url, live_reload_path(url)) as (answer, messages):
+        assert answer == 101
+        (worktree / "app" / "page.js").write_text(PAGE.format("Changed in Next.js"))
+        seen = []
+        for message in messages:
+            seen.append(message)
+            if "serverComponentChanges" in message:
+                break
+            assert len(seen) < 100, seen
+    assert "Changed in Next.js" in open_url(url)[1]

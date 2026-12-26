@@ -175,6 +175,25 @@ def listeners(group: int) -> set[tuple[str, int]]:
     return {(address.strip("[]"), int(port)) for address, _, port in pairs}
 
 
+def listening_since(port: int, moment: str) -> list[int]:
+    """This account's processes that listen on a port and started at this moment or later.
+
+    `moment` is written like Identity.started. lsof only sees other accounts' processes as root.
+    This is a hint for the user, never proof enough to signal anything.
+    """
+    result = subprocess.run(
+        ["/usr/sbin/lsof", "-w", "-nP", "-a", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fp"],
+        capture_output=True,
+        text=True,
+    )
+    pids = {int(line[1:]) for line in result.stdout.splitlines() if line.startswith("p")}
+    return sorted(
+        p.identity.pid
+        for p in snapshot()
+        if p.identity.pid in pids and p.identity.started >= moment
+    )
+
+
 def _has_members(group: int) -> bool:
     return any(p.identity.group == group for p in snapshot())
 

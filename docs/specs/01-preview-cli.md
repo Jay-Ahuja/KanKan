@@ -159,11 +159,11 @@ Precedence, highest first: `PORT` and `HOST` set by `preview`, `env`, worktree e
 - [x] AC6: A reused PID or a start-time mismatch is never signalled [unit]
 - [x] AC7: A failed or timed-out start leaves no process, Serve entry or running record [e2e]
 - [x] AC8: A server listening beyond 127.0.0.1 is stopped and `start` fails [e2e]
-- [ ] AC9: Each listed framework is detected with the right command; ambiguous or unknown projects fail with guidance [unit]
-- [ ] AC10: Next.js, Vite, Flask and FastAPI sample apps each load through their URL [e2e]
-- [ ] AC11: Missing dependencies produce the right install command for the lockfile [unit]
-- [ ] AC12: `preview.toml` settings apply; env files fall back to the main checkout; values never appear in output or the registry [unit]
-- [ ] AC13: A Next.js project without the needed `allowedDevOrigins` gets the exact line; with it, live reload works through the URL [e2e]
+- [x] AC9: Each listed framework is detected with the right command; ambiguous or unknown projects fail with guidance [unit]
+- [x] AC10: Next.js, Vite, Flask and FastAPI sample apps each load through their URL [e2e]
+- [x] AC11: Missing dependencies produce the right install command for the lockfile [unit]
+- [x] AC12: `preview.toml` settings apply; env files fall back to the main checkout; values never appear in output or the registry [unit]
+- [x] AC13: A Next.js project without the needed `allowedDevOrigins` gets the exact line; with it, live reload works through the URL [e2e]
 - [ ] AC14: `list` reports running, stopped, crashed and orphaned correctly [unit]
 - [ ] AC15: `cleanup` removes orphans and leftovers, and leaves healthy previews and unrelated processes alone; `--dry-run` changes nothing [e2e]
 - [ ] AC16: `logs` shows and follows output, and logs stay within their limits [unit]
@@ -246,6 +246,20 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 40 | When can `restart` leave a preview stopped? | Only if the new server fails to start. Tailscale, the worktree and the cap are checked first, and the preview keeps its place under the cap. A stopped or crashed preview is started. | agent (unattended) |
 | 41 | When does the cap's message suggest `cleanup`? | From milestone 4, when `cleanup` and the orphaned status exist. | agent (unattended) |
 | 42 | An invalid `max_running`? | `start` and `restart` fail and name the file. No file, or no such setting, means 6. | agent (unattended) |
+| 43 | Where do `dir`, `--dir` and env file paths start? | At the top of the worktree, where `preview.toml` is. Links may lead from the worktree to the main checkout, but nowhere outside the repository. | agent (unattended) |
+| 44 | How is a custom command run? | Directly, in the app folder, without a shell: the recorded process is then the server. `{port}` and `{host}` are replaced; other braces stay. `sh -c '...'` gives a shell. | agent (unattended) |
+| 45 | Several env files with the same variable? | As the precedence says: any file in the worktree beats any file read from the main checkout. In the same place, the one listed later wins. | agent (unattended) |
+| 46 | Which env file syntax? | `NAME=value`, `export`, comments, single and double quotes, quoted values over several lines. `${OTHER}` stays as written. A line that can't be read fails with its file and number, never its text. | agent (unattended) |
+| 47 | A server prints an env file value and then fails? | The log lines that `start` prints show `***` instead (values under 8 characters only where they stand alone). The log file is the server's own output and stays as it is. | agent (unattended) |
+| 48 | What does `restart` read again? | `preview.toml` and the env files, because their values are never stored. The command and app folder are the recorded ones. If any of it can't work, or dependencies are missing, nothing is stopped. | agent (unattended) |
+| 49 | Several frameworks in one app folder? | Always ambiguous, also Next.js with Vite for its tests: `start` fails and explains how to set the command. | agent (unattended) |
+| 50 | Where is a Python app looked for? | Flask: `wsgi.py` or `app.py`, which `flask run` finds itself, then `main.py` and `app/__init__.py`. FastAPI: `main.py`, `app.py`, `api.py`, the same inside `app/`, and `app/__init__.py`; run by uvicorn with `--reload`. None or several: fail with guidance. | agent (unattended) |
+| 51 | Where are dependencies looked for? | `node_modules`, `.venv` or `venv` in the app folder or above it, up to the top of the worktree. The nearest lockfile decides the install command. A custom command in a Node project needs `node_modules` too; in a Python project it isn't checked, because `uv run` installs by itself. | agent (unattended) |
+| 52 | How is a missing `allowedDevOrigins` noticed? | By asking the started server the way a page at the preview's URL would (403 means refused), not by reading next.config, which is a program. Also for custom commands. | agent (unattended) |
+| 53 | Which answer on `ready_path` counts? | Any, an error page too, as for `/`. | agent (unattended) |
+| 54 | A command that puts its server in the background? | `start` fails and names the PIDs, but signals nothing it can't prove (decisions 17 and 24), and tries no other port. | agent (unattended) |
+| 55 | `start` with a command or folder while a preview runs? | Prints the running preview's URL as decided in 7, with a warning that the new command was ignored. | agent (unattended) |
+| 56 | Does a server open a browser on the Mac? | No: `BROWSER=none`, unless the project's settings say otherwise. | agent (unattended) |
 
 ## Open questions
 

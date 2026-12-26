@@ -4,7 +4,7 @@ import argparse
 import json
 import signal
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 
 from preview import __version__, previews, tailscale
@@ -15,10 +15,21 @@ from preview.registry import Preview, open_registry
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _parser()
-    args = parser.parse_args(argv)
+    words = list(sys.argv[1:] if argv is None else argv)
+    # Everything after -- is the server's command, whatever it looks like.
+    server_command = None
+    if "--" in words:
+        at = words.index("--")
+        words, server_command = words[:at], words[at + 1 :]
+    args = parser.parse_args(words)
+    if server_command is not None:
+        if args.command != "start":
+            parser.error("only start takes a command after --")
+        if not server_command or not server_command[0]:
+            parser.error("start needs a command after --")
     try:
         if args.command == "start":
-            return _start(args.json)
+            return _start(args.json, server_command, args.dir)
         if args.command == "restart":
             return _restart(args.id)
         if args.command == "stop":
@@ -70,7 +81,15 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"preview {__version__}")
     parser.add_argument("--debug", action="store_true", help="show a stack trace on failure")
     commands = parser.add_subparsers(dest="command", metavar="<command>")
-    start = commands.add_parser("start", help="start this worktree's preview and print its URL")
+    start = commands.add_parser(
+        "start",
+        help="start this worktree's preview and print its URL",
+        usage="preview start [-h] [--json] [--dir FOLDER] [-- COMMAND ...]",
+        epilog="COMMAND starts the server. In it, {port} and {host} stand for the address it must "
+        "listen on; it also gets them as PORT and HOST. Without one, preview.toml or the kind of "
+        "project decides.",
+    )
+    start.add_argument("--dir", help="the app's folder, from the top of the worktree")
     stop = commands.add_parser("stop", help="stop this worktree's preview")
     restart = commands.add_parser("restart", help="stop it, then start it with the same command")
     url = commands.add_parser("url", help="print the URL of this worktree's preview")
@@ -82,14 +101,14 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _start(as_json: bool) -> int:
+def _start(as_json: bool, server_command: Sequence[str] | None, app_dir: str | None) -> int:
     with _signals_as_interrupts():
-        started = previews.start(state_dir())
+        started = previews.start(state_dir(), server_command, app_dir)
     if as_json:
         print(json.dumps(_details(started.preview, "running", started.url)))
     else:
         _print_started(started)
-    _print_warning(started.warning)
+    _print_warnings(started.warnings)
     return 0
 
 
@@ -97,12 +116,12 @@ def _restart(preview_id: str | None) -> int:
     with _signals_as_interrupts():
         started = previews.restart(state_dir(), preview_id)
     _print_started(started)
-    _print_warning(started.warning)
+    _print_warnings(started.warnings)
     return 0
 
 
-def _print_warning(warning: str | None) -> None:
-    if warning:
+def _print_warnings(warnings: Iterable[str]) -> None:
+    for warning in warnings:
         print(f"preview: warning: {warning}", file=sys.stderr)
 
 
@@ -123,7 +142,7 @@ def _stop(preview_id: str | None) -> int:
             "crashed": f"{stopped.preview.id} had already ended, so nothing was signalled.",
         }[stopped.was]
     )
-    _print_warning(stopped.warning)
+    _print_warnings([stopped.warning] if stopped.warning else [])
     return 0
 
 

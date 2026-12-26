@@ -10,20 +10,24 @@ import shlex
 import signal
 import subprocess
 import time
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from preview import config, frameworks, locks, ports, processes, tailscale
+from preview import config, frameworks, locks, ports, processes, settings, tailscale
 from preview.errors import PreviewError
+from preview.frameworks import App
 from preview.git import Worktree, current_worktree, worktree_at
 from preview.processes import Identity
 from preview.registry import Preview, Registry, open_registry
 
-READY_TIMEOUT = 60.0
 LOG_LINES_ON_FAILURE = 20
+# Next.js checks the origin of every request below /_next before it looks for the file.
+NEXT_PROBE = "/_next/static/preview-origin-check.js"
+NEXT_PROBE_TIMEOUT = 10.0
+STAY = "Use a command that keeps the server in the foreground."
 # How many more ports a start tries when other programs take the one it reserved.
 PORT_RETRIES = 3
 
@@ -51,11 +55,54 @@ class Started:
     preview: Preview
     url: str
     already_running: bool
-    warning: str | None = None
+    warnings: tuple[str, ...] = ()
 
 
-def start(state_dir: Path, ready_timeout: float = READY_TIMEOUT) -> Started:
-    """Start the current worktree's preview, or find the one that is running."""
+@dataclass(frozen=True)
+class _Plan:
+    """What to launch, and how. Only `app` is recorded: the rest is read again by a restart."""
+
+    app: App
+    folder: Path
+    environment: settings.Environment
+    ready_path: str
+    ready_timeout: float
+
+
+def _plan(
+    worktree: Worktree,
+    recorded: App | None = None,
+    command: Sequence[str] | None = None,
+    app_dir: str | None = None,
+    ready_timeout: float | None = None,
+) -> _Plan:
+    """Read the project and its settings. Fails if a server can't start from them.
+
+    `recorded` is what a restart runs again. Otherwise the command and the folder come from the
+    command line, then from preview.toml, then from detection.
+    """
+    chosen = settings.load(worktree.path)
+    folder = settings.app_folder(worktree.path, recorded.dir if recorded else app_dir or chosen.dir)
+    environment = settings.environment(worktree.path, worktree.repository_path, chosen)
+    if recorded:
+        app = recorded
+        frameworks.check(worktree.path, folder, app, environment.variables)
+    else:
+        given = shlex.join(command) if command else chosen.command
+        app = frameworks.choose(worktree.path, folder, given, environment.variables)
+    return _Plan(app, folder, environment, chosen.ready_path, ready_timeout or chosen.ready_timeout)
+
+
+def start(
+    state_dir: Path,
+    command: Sequence[str] | None = None,
+    app_dir: str | None = None,
+    ready_timeout: float | None = None,
+) -> Started:
+    """Start the current worktree's preview, or find the one that is running.
+
+    What is given here replaces the project's own settings.
+    """
     worktree = current_worktree()
     with open_registry(state_dir) as registry, _alone(registry, str(worktree.path)):
         existing = registry.by_worktree(str(worktree.path))
@@ -63,15 +110,30 @@ def start(state_dir: Path, ready_timeout: float = READY_TIMEOUT) -> Started:
         # "starting" can only be left by a start that was killed: a live one holds the lock.
         if existing and status(existing) == "running":
             _restore_entry(registry, existing.port)
-            return Started(existing, tailnet.url(existing.port), already_running=True)
+            warnings = _ignored(worktree, existing, command, app_dir)
+            return Started(existing, tailnet.url(existing.port), True, warnings)
         _require_room(registry, worktree)
-        app = frameworks.detect(worktree.path)
-        return _bring_up(registry, worktree, app, existing, tailnet, ready_timeout)
+        plan = _plan(worktree, None, command, app_dir, ready_timeout)
+        return _bring_up(registry, worktree, plan, existing, tailnet)
 
 
-def restart(
-    state_dir: Path, preview_id: str | None = None, ready_timeout: float = READY_TIMEOUT
-) -> Started:
+def _ignored(
+    worktree: Worktree, running: Preview, command: Sequence[str] | None, app_dir: str | None
+) -> tuple[str, ...]:
+    """Say so when a start asks for something else than what is already running."""
+    same_command = not command or list(command) == shlex.split(running.command)
+    same_folder = not app_dir or (
+        settings.app_folder(worktree.path, app_dir) == worktree.path / running.app_dir
+    )
+    if same_command and same_folder:
+        return ()
+    return (
+        "It runs with an earlier command or folder, and this one was ignored. "
+        "To use this one, run `preview stop`, then start it again.",
+    )
+
+
+def restart(state_dir: Path, preview_id: str | None = None) -> Started:
     """Stop a preview, then start it with the same command. Stops nothing if that can't work."""
     with open_registry(state_dir) as registry:
         path = _worktree_path(registry, preview_id)
@@ -87,8 +149,8 @@ def restart(
                     f"To stop it, run `preview stop {existing.id}`."
                 )
             _require_room(registry, worktree)
-            app = frameworks.App(existing.framework, existing.command)
-            return _bring_up(registry, worktree, app, existing, tailnet, ready_timeout)
+            app = App(existing.framework, existing.command, existing.app_dir)
+            return _bring_up(registry, worktree, _plan(worktree, app), existing, tailnet)
 
 
 @dataclass(frozen=True)
@@ -207,24 +269,23 @@ def _restore_entry(registry: Registry, port: int) -> None:
 def _bring_up(
     registry: Registry,
     worktree: Worktree,
-    app: frameworks.App,
+    plan: _Plan,
     existing: Preview | None,
     tailnet: tailscale.Tailnet,
-    ready_timeout: float,
 ) -> Started:
     """End what is left of the worktree's preview, if anything, and start it."""
-    warning = None
+    left_alone = None
     retries = PORT_RETRIES
     try:
         if existing and existing.state != "stopped":
             # As "starting" it keeps its place under the cap until the new server is recorded.
-            _, warning = _end(registry, existing, then="starting")
+            _, left_alone = _end(registry, existing, then="starting")
         while True:
-            preview = _reserve(registry, worktree, app, existing, tailnet)
+            preview = _reserve(registry, worktree, plan.app, existing, tailnet)
             try:
-                preview = _launch(registry, preview, tailnet, ready_timeout)
-                url = tailnet.url(preview.port)
-                return Started(preview, url, already_running=False, warning=warning)
+                preview, blocked = _launch(registry, preview, plan, tailnet)
+                warnings = tuple(warning for warning in (left_alone, blocked) if warning)
+                return Started(preview, tailnet.url(preview.port), False, warnings)
             except PortTaken:
                 if retries == 0:
                     raise
@@ -249,7 +310,7 @@ def _give_up_place(registry: Registry, worktree: Worktree) -> None:
 def _reserve(
     registry: Registry,
     worktree: Worktree,
-    app: frameworks.App,
+    app: App,
     existing: Preview | None,
     tailnet: tailscale.Tailnet,
 ) -> Preview:
@@ -271,7 +332,7 @@ def _reserve(
             repository_path=str(worktree.repository_path),
             repository_name=worktree.repository_name,
             branch=worktree.branch,
-            app_dir=".",
+            app_dir=app.dir,
             framework=app.framework,
             command=app.command,
             port=port,
@@ -289,26 +350,34 @@ def _reserve(
 def _launch(
     registry: Registry,
     preview: Preview,
+    plan: _Plan,
     tailnet: tailscale.Tailnet,
-    ready_timeout: float,
-) -> Preview:
+) -> tuple[Preview, str | None]:
     """Run a reserved preview and make it reachable. Any failure undoes all of it.
 
-    Raises PortTaken if that worked and another program turns out to use the port.
+    Returns the running preview, and a warning. Raises PortTaken if the undo worked and another
+    program turns out to use the port.
     """
     log = log_path(registry.state_dir, preview)
+    # Not str.format: a command may contain other braces.
     command = [
-        part.format(host=ports.HOST, port=preview.port) for part in shlex.split(preview.command)
+        part.replace("{host}", ports.HOST).replace("{port}", str(preview.port))
+        for part in shlex.split(preview.command)
     ]
-    env = os.environ | {
+    env = {
+        **os.environ,
+        "PWD": str(plan.folder),
+        "BROWSER": "none",  # Create React App and Vite can open one on this Mac
+        **plan.environment.variables,
         "HOST": ports.HOST,
         "PORT": str(preview.port),
         # Vite refuses unknown hostnames. Allow this Mac's Tailscale name only.
         "__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS": tailnet.name,
     }
     process = None
+    launched_at = _now()
     try:
-        process = processes.launch(command, Path(preview.worktree), env, log)
+        process = processes.launch(command, plan.folder, env, log)
         identity = processes.find(process.pid)
         if identity is None:
             raise _ended_early(_kill_unrecorded(process))
@@ -320,13 +389,14 @@ def _launch(
             started_at=_now(),
         )
         registry.save(preview)
-        _wait_until_ready(process, preview.port, ready_timeout)
+        _wait_until_ready(process, preview.port, plan.ready_timeout, plan.ready_path)
         _check_listeners(identity.group, preview.port)
+        warning = _blocked_by_next(plan.folder, preview.port, tailnet)
         with _changing_serve(registry):
             tailscale.add_entry(preview.port)
         preview = replace(preview, state="running")
         registry.save(preview)
-        return preview
+        return preview, warning
     except BaseException as error:
         problems = [str(error)]
         failure = PreviewError
@@ -339,14 +409,23 @@ def _launch(
             problems.append(f"Undoing the start failed too. {undo_error}")
             error.add_note(problems[-1])
         else:
-            # Nothing of ours is left, so whoever still listens there is someone else.
-            if ports.in_use(preview.port, tailnet.addresses):
+            # Nothing that is provably ours is left. Whoever still listens there is someone else,
+            # or a server that the command moved out of its process group.
+            left = processes.listening_since(preview.port, launched_at) if process else []
+            if left:
+                problems.append(
+                    f"It seems to have left a server on port {preview.port} in the background: "
+                    f"PID {', '.join(map(str, left))}. That can't be proven, so it was left "
+                    f"alone. Check it, and end it yourself. {STAY}"
+                )
+                error.add_note(problems[-1])
+            elif ports.in_use(preview.port, tailnet.addresses):
                 problems.insert(0, f"Another program uses port {preview.port}.")
                 failure = PortTaken
         if not isinstance(error, PreviewError):
             raise
         if process:
-            problems.append(_last_lines(log))
+            problems.append(_last_lines(log, plan.environment.secrets))
         raise failure("\n".join(problems)) from error
 
 
@@ -413,35 +492,69 @@ def _as_stopped(preview: Preview) -> Preview:
     return replace(preview, state="stopped", pid=None, process_group=None, process_started=None)
 
 
-def _wait_until_ready(process: subprocess.Popen[bytes], port: int, timeout: float) -> None:
+def _wait_until_ready(
+    process: subprocess.Popen[bytes], port: int, timeout: float, path: str
+) -> None:
     deadline = time.monotonic() + timeout
     while (remaining := deadline - time.monotonic()) > 0:
         code = process.poll()
         if code is not None:
             raise _ended_early(code)
         # Any answer will do, an error page too. No answer yet: try again.
-        with (
-            contextlib.suppress(OSError, http.client.HTTPException),
-            contextlib.closing(
-                http.client.HTTPConnection(ports.HOST, port, timeout=remaining)
-            ) as connection,
-        ):
-            connection.request("GET", "/")
-            connection.getresponse().close()
+        if _answer(port, path, remaining) is not None:
             return
         time.sleep(0.1)
     raise PreviewError(
-        f"Nothing answered on {ports.HOST}:{port} within {timeout:g} seconds. "
-        "The server must listen on that port."
+        f"Nothing answered on {ports.HOST}:{port} within {timeout:g} seconds. The server must "
+        "listen on that port. A command gets it as {port} or as the variable PORT."
+    )
+
+
+def _answer(
+    port: int, path: str, timeout: float, headers: Mapping[str, str] | None = None
+) -> int | None:
+    """The status of the server's answer, or None if there is none in time."""
+    with (
+        contextlib.suppress(OSError, http.client.HTTPException),
+        contextlib.closing(
+            http.client.HTTPConnection(ports.HOST, port, timeout=timeout)
+        ) as connection,
+    ):
+        connection.request("GET", path, headers=dict(headers or {}))
+        with connection.getresponse() as response:
+            return response.status
+    return None
+
+
+def _blocked_by_next(folder: Path, port: int, tailnet: tailscale.Tailnet) -> str | None:
+    """A warning if Next.js would refuse live reload through the preview's URL.
+
+    It asks the server rather than reading next.config, which is a program.
+    """
+    if not frameworks.uses_next(folder):
+        return None
+    through_url = {"Host": f"{tailnet.name}:{port}", "Origin": tailnet.url(port)}
+    if (
+        _answer(port, NEXT_PROBE, NEXT_PROBE_TIMEOUT, through_url) != 403
+        # A project that refuses everyone says nothing about origins.
+        or _answer(port, NEXT_PROBE, NEXT_PROBE_TIMEOUT) == 403
+    ):
+        return None
+    return (
+        "Next.js refuses live reload through this URL. Add this line to the settings in "
+        f'next.config:\n  allowedDevOrigins: ["{tailnet.name}"],'
     )
 
 
 def _ended_early(code: int) -> PreviewError:
-    return PreviewError(f"The server ended with exit code {code} before it answered.")
+    hint = f" {STAY}" if code == 0 else ""
+    return PreviewError(f"The server ended with exit code {code} before it answered.{hint}")
 
 
-def _last_lines(log: Path) -> str:
-    lines = log.read_text(errors="replace").splitlines()[-LOG_LINES_ON_FAILURE:]
+def _last_lines(log: Path, secrets: Collection[str]) -> str:
+    # Masked first: a secret can span lines.
+    text = settings.mask(log.read_text(errors="replace"), secrets)
+    lines = text.splitlines()[-LOG_LINES_ON_FAILURE:]
     return "\n".join(["Last log lines:", *lines]) if lines else "Its log is empty."
 
 

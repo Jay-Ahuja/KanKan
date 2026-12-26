@@ -253,8 +253,8 @@ def test_an_entry_added_by_someone_else_during_a_start_is_left_alone(
 ) -> None:
     wait = previews._wait_until_ready
 
-    def wait_and_add(process: subprocess.Popen[bytes], port: int, timeout: float) -> None:
-        wait(process, port, timeout)
+    def wait_and_add(process: Any, port: int, timeout: float, path: str) -> None:
+        wait(process, port, timeout, path)
         write_config(tailscale_config, serve=with_entry(port, "http://127.0.0.1:9999"))
 
     monkeypatch.setattr(previews, "_wait_until_ready", wait_and_add)

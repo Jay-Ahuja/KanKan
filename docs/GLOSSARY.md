@@ -11,4 +11,8 @@ One meaning per term. Code, UI copy, tests and docs all use these words. The gri
 | stopped | Not running after `stop` or a reboot | Not crashed |
 | crashed | Its process ended without `stop` | Not stopped |
 | orphaned | Its worktree no longer exists | Avoid "stale" |
+| app folder | The folder inside a worktree that the server runs in: its top, unless `dir` says otherwise | Not the worktree |
+| custom command | A start command from `--` or `preview.toml`, instead of a detected one | Avoid "script" |
+| settings | What `preview.toml` holds for one project | Not the machine settings in `~/.config/preview/config.toml` |
+| env file | A file of `NAME=value` lines named in `env_files`; its values are secrets | Not `env`, whose values are committed |
 | cap | The most previews allowed to run at once | Avoid "quota" |

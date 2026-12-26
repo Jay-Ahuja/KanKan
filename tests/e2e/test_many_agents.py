@@ -137,18 +137,18 @@ def test_a_server_that_listens_beyond_this_mac_is_stopped(
     preview("stop", cwd=worktree)
 
 
-def test_a_server_that_never_answers_leaves_nothing_after_a_minute(
-    preview: Run, worktree: Path, env: dict[str, str], tailscale_config: Path
+def test_a_server_that_never_answers_leaves_nothing_after_its_time_limit(
+    preview: Run, worktree: Path, tailscale_config: Path
 ) -> None:
-    # The whole default time limit: nothing on the command line shortens it.
+    # The default of 60 seconds is checked in tests/unit/test_settings.py.
+    (worktree / "preview.toml").write_text("ready_timeout = 3\n")
     (worktree / "mode").write_text("silent")
     began = time.monotonic()
-    start = begin("start", worktree, env)
-    stdout, stderr = start.communicate(timeout=90)
-    assert time.monotonic() - began > 60
-    assert (start.returncode, stdout) == (1, "")
+    result = preview("start", cwd=worktree)
+    assert time.monotonic() - began > 3
+    assert (result.returncode, result.stdout) == (1, "")
     item = only_preview(preview)
-    assert f"Nothing answered on 127.0.0.1:{item['port']} within 60 seconds" in stderr
+    assert f"Nothing answered on 127.0.0.1:{item['port']} within 3 seconds" in result.stderr
     assert not alive(worktree, "server.pid")
     assert not alive(worktree, "child.pid")
     assert serve_entries(tailscale_config) == SERVE_STATUS

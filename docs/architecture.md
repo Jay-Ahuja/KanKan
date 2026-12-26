@@ -1,6 +1,6 @@
 # Architecture
 
-Status: milestones 1 and 2 of docs/specs/01-preview-cli.md are built: `start`, `url`, `stop`, `restart` and a basic `list` for Vite projects, safe for many agents at once.
+Status: milestones 1 to 3 of docs/specs/01-preview-cli.md are built: `start`, `url`, `stop`, `restart` and a basic `list`, for all listed frameworks and custom commands, safe for many agents at once.
 
 ## Preferred default stack
 
@@ -15,10 +15,10 @@ Example: Next.js (App Router) + TypeScript + Tailwind + shadcn/ui, Postgres via 
 
 ## Structure
 
-- `src/preview/`: the CLI. `cli.py` parses arguments and prints; `previews.py` starts, finds, restarts and stops previews, using `git.py` (current worktree), `frameworks.py` (which command), `ports.py` (free port), `processes.py` (launch, proof of identity, who listens, signals: the only place that signals recorded processes) and `tailscale.py` (every `tailscale` call); `locks.py` makes commands wait for each other; `config.py` reads the machine settings (the cap); `registry.py` owns the SQLite file and its migrations; `paths.py` finds the state folder; `PreviewError` in `errors.py` is any failure shown to the user.
+- `src/preview/`: the CLI. `cli.py` parses arguments and prints; `previews.py` starts, finds, restarts and stops previews, using `git.py` (current worktree), `settings.py` (`preview.toml`, env files, masking their values), `frameworks.py` (which command, and what must be installed first), `ports.py` (free port), `processes.py` (launch, proof of identity, who listens, signals: the only place that signals recorded processes) and `tailscale.py` (every `tailscale` call); `locks.py` makes commands wait for each other; `config.py` reads the machine settings (the cap); `registry.py` owns the SQLite file and its migrations; `paths.py` finds the state folder; `PreviewError` in `errors.py` is any failure shown to the user.
 - `scripts/`: `build.py` makes the runnable copy in `dist/`; `seed.py` adds sample previews and holds `add_preview`, which tests use.
 - `tests/unit/`: in-process tests. `tests/e2e/`: runs `dist/bin/preview`. `tests/live/`: real Tailscale, only with `make live`.
-- `tests/fixtures/`: `tailscale.py`, the stand-in `tailscale`, which answers only commands whose real output has been read; `vite.py`, a stand-in dev server; `projects.py`, temporary repositories and worktrees.
+- `tests/fixtures/`: `tailscale.py`, the stand-in `tailscale`, which answers only commands whose real output has been read; `vite.py`, a stand-in dev server for Vite, Next.js and custom commands; `projects.py`, temporary repositories and worktrees.
 
 ## Data flow
 
@@ -32,7 +32,9 @@ Three things keep commands that run at the same moment apart, always taken in th
 
 macOS drops a lock when its command ends, even when it is killed. So a record that says `starting` while its lock is free was left by a killed start, and the next `start` replaces it.
 
-`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers, `lsof` shows that its process group listens on that port and on loopback addresses only, and the Serve entry exists. If anything still uses the port after a failed start was undone, that is another program, and up to three more ports are tried. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder. These signals wait while a server is being ended, so a second one can't cut off the undo. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
+Before anything is stopped or reserved, `start` and `restart` make a plan (`_plan` in `previews.py`): `preview.toml`, the app folder, the variables, the command and whether its dependencies are there. `restart` takes the command and folder from the registry and reads the rest again.
+
+`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers, `lsof` shows that its process group listens on that port and on loopback addresses only, and the Serve entry exists. If anything still uses the port after a failed start was undone, that is another program, and up to three more ports are tried; unless it started after our launch, because then it is probably our own server gone to the background, which is only reported. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder. These signals wait while a server is being ended, so a second one can't cut off the undo. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
 
 ## Gotchas
 
@@ -50,6 +52,9 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - `os.killpg` on a group whose processes have ended but were not collected fails with "not permitted", not "no such process".
 - A program inherits blocked signals. `_uninterrupted` in `previews.py` uses that to shield `ps` and `tailscale` from Ctrl-C, but a server launched inside it would ignore TERM.
 - `lsof` escapes letters outside ASCII in paths unless `LC_CTYPE` is UTF-8.
+- Next.js 16.5.3 answers a live-reload connection from a refused origin by hanging up, which Tailscale turns into 502, and never answered one to a bare `/_next/webpack-hmr`. The live test takes the path from the page's scripts and the `id` from the page, which works.
+- `str.format` fails on a command with other braces, such as JSON. `_launch` replaces `{port}` and `{host}` only.
+- The exceptions of `UnicodeDecodeError` and the like quote what they couldn't read. `settings.py` raises `from None` for env files.
 
 ## Assumptions
 
@@ -57,8 +62,10 @@ True today, will break later. /callista:handoff raises these when the next step 
 <!-- e.g. "'Today' is the server's local date: fine locally, wrong on a UTC server. Breaks at: deploy." -->
 
 - A server's listeners are checked once, when it first answers. One that opens another port later, or a UDP port, isn't noticed. Breaks at: a dev server that does.
-- A server's processes stay in the process group they were launched in. One that moves to its own group is not seen as ours: it looks like another program on the port, so `start` retries and can leave up to four of them, which no undo or stop can end. Breaks at: a custom command that starts a daemon (milestone 3).
-- A restarted server gets the environment of the shell that ran `restart`, `PWD` included, not that of the first start. Breaks at: agents with different environments, or tools that read `PWD`.
+- A server's processes stay in the process group they were launched in. Checked in milestone 3 for commands that go to the background: `start` fails and names the PID when that server already listens. One that starts to listen only after its command ended isn't seen, and a helper process that leaves the group of a healthy server isn't ended by `stop`. Breaks at: a command that does either.
+- A restarted server inherits the environment of the shell that ran `restart`, not that of the first start. Breaks at: agents with different environments.
+- Create React App was never run for real: react-scripts isn't an approved package for sample apps. Its command, HOST and PORT, and the hostname rule for `proxy` come from its source (react-scripts 5.0.1). Breaks at: the first Create React App project.
+- A framework's own files can still load variables: Next.js, Vite and Create React App read `.env` files in the worktree by themselves. `preview` neither sees nor masks those values.
 - The Serve lock only covers `preview` commands. Someone else running `tailscale serve` in the moment between our check and our change isn't seen. Untested.
 - A start killed with KILL between recording the port and recording the PID leaves a `starting` record without a process. It counts towards the cap until that worktree's next `start`, `restart` or `stop`. Its server, if already launched, is unknown to the registry.
 - After a reboot `list` says crashed, not stopped, and a deleted worktree isn't marked orphaned. Breaks at: milestone 4.
@@ -78,4 +85,6 @@ One line each: date, decision, why. Only decisions worth remembering.
 - 2026-12-26: `make live` is separate from every other command, so ordinary checks can't change the real Tailscale setup.
 - 2026-12-26: Unit tests run real processes, `ps`, `lsof` and sockets. Only Tailscale and Vite have stand-ins, and `make live` runs both for real.
 - 2026-12-26: Locks are `flock` files, not registry rows: macOS releases them however a command ends, so no stale lock needs cleaning up.
+- 2026-12-26: Whether Next.js allows the preview's origin is asked of the running server, not read from next.config: that file is a program, and older versions don't check at all.
+- 2026-12-26: Live sample apps are installed with the command that `start` prints, so the install commands for npm and pip are proven too.
 - 2026-12-26: Sample previews are all stopped. A running one would record a PID that isn't ours.
