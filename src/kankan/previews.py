@@ -47,10 +47,6 @@ class PortTaken(PreviewError):
     """Another program took the reserved port. The start was undone, so another port can do."""
 
 
-class NotEndedError(PreviewError):
-    """A preview couldn't be ended for sure. Its record is as it was, for another try."""
-
-
 @contextmanager
 def uninterrupted() -> Iterator[None]:
     """Finish ending a server before Ctrl-C, TERM or HUP can act. They do so right afterwards.
@@ -306,11 +302,15 @@ def _bring_up(
 ) -> Started:
     """End what is left of the worktree's preview, if anything, and start it."""
     left_alone = None
+    # The record of a start that was cut off stays until `end` has said what that one left. If that
+    # fails or is interrupted, the next command must be able to find it out.
+    still_cut_off = existing is not None and existing.is_only_reserved
     retries = PORT_RETRIES
     try:
         if existing and existing.state != "stopped":
             # As "starting" it keeps its place under the cap until the new server is recorded.
             _, left_alone = end(registry, existing, then="starting")
+            still_cut_off = False
         while True:
             preview = _reserve(registry, worktree, plan.app, existing, tailnet)
             if retries == PORT_RETRIES:
@@ -325,10 +325,9 @@ def _bring_up(
                     raise
                 retries -= 1
                 existing = preview
-    except NotEndedError:
-        raise  # and leave the record, which it needs for another try
     except BaseException as error:
-        _give_up_place(registry, worktree)
+        if not still_cut_off:
+            _give_up_place(registry, worktree)
         if left_alone:
             error.add_note(left_alone)  # nothing else leads to that server any more
         raise
@@ -536,7 +535,7 @@ def end(registry: Registry, preview: Preview, then: State = "stopped") -> tuple[
             f"Run `kankan stop {preview.id}` again to retry."
         )
     if problems:
-        raise NotEndedError("\n".join([*problems, *([unrecorded] if unrecorded else [])]))
+        raise PreviewError("\n".join([*problems, *([unrecorded] if unrecorded else [])]))
     registry.save(replace(_as_stopped(preview), state=then))
     return ended, _joined(unrecorded, warning)
 

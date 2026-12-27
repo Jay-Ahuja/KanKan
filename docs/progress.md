@@ -28,7 +28,7 @@ After the architecture review: `ps`, `lsof`, `git` and `tailscale` each get 20 s
 
 The small ones from the review of the whole branch are fixed. One is left as it is:
 
-- A `stop` that TERM or HUP ends finishes its work and records it, but prints nothing.
+- A `stop` that TERM or HUP ends finishes its work and records it, but prints nothing. After Ctrl-C it says only "Interrupted." So a warning that it left the server of a cut-off start alone is lost.
 
 ## Next step
 
@@ -49,7 +49,7 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 
 2026-12-27, after adding the live test for live reload in Vite: format, lint, types, all 325 unit tests and `make live` (13 tests) passed. Before that, a real browser showed CSS, JavaScript and HTML edits by itself through the real URL.
 
-2026-12-27, after the runner for outside programs and `statuses.py`: format, lint, types, all 358 unit tests and `make e2e` (42 tests) passed.
+2026-12-27, after the runner for outside programs and `statuses.py`: format, lint, types, all 363 unit tests and `make e2e` (42 tests) passed.
 
 Before that, after the fixes of `cleanup`'s report, of starts that were cut off and of the message at the cap: format, lint, types, all 338 unit tests and `make e2e` (42 tests) passed. `make live` wasn't run again.
 

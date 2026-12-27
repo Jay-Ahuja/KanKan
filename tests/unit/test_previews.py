@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from kankan import previews, processes, statuses, tailscale
+from kankan import ports, previews, processes, statuses, tailscale
 from kankan.cli import _signals_as_interrupts, main
 from kankan.errors import PreviewError
 from kankan.git import Worktree
@@ -490,17 +490,57 @@ def test_a_cut_off_start_is_not_forgotten_when_its_entry_cannot_be_removed(
     assert f"PID {unrecorded} listens" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("step", ["reserve", "launch"])
 def test_a_start_that_fails_still_names_the_server_of_the_cut_off_one_before(
     worktree: Path,
     state: Path,
     unrecorded: int,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    step: str,
 ) -> None:
     monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
-    (worktree / "node_modules" / ".bin" / "vite").write_text("#!/bin/sh\nexit 3\n")
+    if step == "reserve":
+        monkeypatch.setattr(ports, "PORTS", range(rows(state)[0].port, rows(state)[0].port + 1))
+        expected = "Every port from"
+    else:
+        (worktree / "node_modules" / ".bin" / "vite").write_text("#!/bin/sh\nexit 3\n")
+        expected = "ended with exit code 3"
     assert main(["start"]) == 1
     error = capsys.readouterr().err
-    assert "ended with exit code 3" in error
+    assert expected in error
     assert f"PID {unrecorded} listens on its port" in error
     assert rows(state)[0].state == "stopped"
+
+
+@pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM])
+@pytest.mark.parametrize("lsof", ["works", "fails"])
+def test_a_cut_off_start_is_not_forgotten_by_one_that_is_interrupted_while_it_looks(
+    worktree: Path,
+    state: Path,
+    unrecorded: int,
+    misbehaving: Callable[[str, str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    number: signal.Signals,
+    lsof: str,
+) -> None:
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
+    [before] = rows(state)
+    look = processes.left_listening
+
+    def interrupt_and_look(*args: Any) -> list[int]:
+        os.kill(os.getpid(), number)
+        return look(*args)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(processes, "left_listening", interrupt_and_look)
+        program = processes.LSOF
+        if lsof == "fails":
+            misbehaving("lsof", "fails")
+        assert main(["start"]) == 130
+    monkeypatch.setattr(processes, "LSOF", program)
+    assert "Interrupted" in capsys.readouterr().err
+    assert rows(state) == [before]
+    assert main(["stop"]) == 0
+    assert f"PID {unrecorded} listens" in capsys.readouterr().err
