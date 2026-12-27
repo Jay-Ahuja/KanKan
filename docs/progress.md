@@ -16,11 +16,13 @@ Left for later milestones, on purpose: rebooted and orphaned statuses, memory an
 
 ## Blockers / known bugs
 
-- Create React App has never run for real, though the spec's Risks section asks for that in milestone 3: react-scripts isn't an approved package for sample apps. Detection and the `proxy` rule have unit tests only.
+- Create React App has never run for real, though the spec's Risks section asks for that in milestone 3: the live test for it is still missing. react-scripts 5.0.1 is approved for temporary sample apps now (spec, decision 57). Detection and the `proxy` rule have unit tests only.
 
 ## Next step
 
-Run: `/callista:build docs/specs/01-preview-cli.md milestone 4`: full statuses, logs and cleanup. Statuses are worked out in `previews.statuses`; the log is opened in `processes.launch`.
+Run: `/callista:build docs/specs/01-preview-cli.md milestone 3`: only the live test for Create React App is left (spec, decision 57), and what it shows to be wrong. Then update the Create React App assumption in docs/architecture.md.
+
+After that, milestone 4: full statuses, logs and cleanup. Statuses are worked out in `previews.statuses`; the log is opened in `processes.launch`.
 
 ## Maintenance
 

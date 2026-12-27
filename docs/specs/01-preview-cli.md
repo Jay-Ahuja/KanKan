@@ -126,7 +126,7 @@ Precedence, highest first: `PORT` and `HOST` set by `preview`, `env`, worktree e
 - **Tailscale:** only `status`, `serve status --json`, and adding or removing single `--https=<port>` entries. Never `funnel`, `serve reset`, or ports 443 and 10443.
 - **Resources:** nothing of `preview` itself keeps running between commands.
 - **Approved packages:** none
-- **Approved Python development packages:** pytest, ruff, mypy. Sample apps in temporary folders may install next, react, react-dom, vite, flask, fastapi and uvicorn.
+- **Approved Python development packages:** pytest, ruff, mypy. Sample apps in temporary folders may install next, react, react-dom, react-scripts, vite, flask, fastapi and uvicorn.
 
 ## Deploy and operations
 
@@ -260,6 +260,7 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 54 | A command that puts its server in the background? | `start` fails and names the PIDs, but signals nothing it can't prove (decisions 17 and 24), and tries no other port. A listener counts as such when it started after the launch and works in the worktree or in `/`; any other is another program, and the next port is tried. | agent (unattended) |
 | 55 | `start` with a command or folder while a preview runs? | Prints the running preview's URL as decided in 7, with a warning that the new command was ignored. | agent (unattended) |
 | 56 | Does a server open a browser on the Mac? | No: `BROWSER=none`, unless the project's settings say otherwise. | agent (unattended) |
+| 57 | May the live tests install react-scripts? | Yes, 5.0.1, in temporary sample apps only. Milestone 3 isn't done until a live test has started a real Create React App project and opened it through its URL. | user |
 
 ## Open questions
 
