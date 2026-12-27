@@ -8,7 +8,7 @@ Milestone 1: in a Git worktree with an installed project, `kankan start` prints 
 
 Milestone 2: many agents can use it at once. Starts at the same moment get different ports, two in one worktree share one server, and `max_running` (6 by default) caps what runs. `restart` works, with or without an ID. A start that fails, times out or is interrupted leaves nothing; one whose port another program took moves to another port; a server that other devices could reach directly is refused.
 
-Milestone 3: Next.js, Vite, Create React App, Flask and FastAPI are detected; anything else starts with `kankan start -- <command>` or a `kankan.toml`, which also sets the app folder, env files, variables and readiness. Missing dependencies give the install command. Next.js projects get the `allowedDevOrigins` line they need. Proven through real URLs with Next.js 16.5.3 and Create React App 5.0.1 (live reload included for both), Vite, Flask and FastAPI.
+Milestone 3: Next.js, Vite, Create React App, Flask and FastAPI are detected; anything else starts with `kankan start -- <command>` or a `kankan.toml`, which also sets the app folder, env files, variables and readiness. Missing dependencies give the install command. Next.js projects get the `allowedDevOrigins` line they need. Proven through real URLs, live reload included, with Next.js 16.5.3, Create React App 5.0.1 and Vite 8.4.6, and with Flask and FastAPI.
 
 Milestone 4: `list` tells running, starting, stopped (also by a reboot), crashed and orphaned apart, and shows the current branch and memory. `logs` shows the last lines, follows with `-f` across restarts, and masks env file values. Each preview keeps its current and previous log, and `start` and `cleanup` trim those over 20 MB. `cleanup` removes orphaned previews, leftovers and logs of no preview; `--dry-run` only says what it would do. A real reboot wasn't tried: tests use records from before the last one.
 
@@ -47,6 +47,8 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 - `/callista:architecture-review`: not run yet
 
 ## Last checked
+
+2026-12-27, after adding the live test for live reload in Vite: format, lint, types, all 325 unit tests and `make live` (13 tests) passed. Before that, a real browser showed CSS, JavaScript and HTML edits by itself through the real URL.
 
 2026-12-27, after the retro: `make check` (325 unit tests) and `make e2e` (39 tests), side by side, all passed.
 

@@ -2,13 +2,14 @@
 
 import http.client
 import json
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from tests.fixtures.projects import git, make_repository
-from tests.live.conftest import LAUNCHER, Run, open_url, tailscale_json
+from tests.live.conftest import LAUNCHER, Run, live_reload, open_url, tailscale_json
 
 
 @pytest.fixture
@@ -73,3 +74,26 @@ def test_a_vite_worktree_is_reachable_until_it_is_stopped(
     restarted = kankan(worktree, "restart")
     assert restarted.stdout == f"{item['id']} is running.\n{url}\n", restarted.stderr
     assert open_url(url)[0] == "200"
+
+
+def test_vite_live_reload_works_through_the_url(kankan: Run, worktree: Path) -> None:
+    started = kankan(worktree, "start", "--json")
+    assert (started.returncode, started.stderr) == (0, "")
+    url = json.loads(started.stdout)["url"]
+    assert "<title>Live preview</title>" in open_url(url)[1]
+    # The page's script knows the token, without which Vite refuses a browser.
+    [token] = re.findall(r'wsToken = "([^"]+)"', open_url(f"{url}/@vite/client")[1])
+    protocol = "Sec-WebSocket-Protocol: vite-hmr"
+    with live_reload(url, "/?token=wrong", protocol) as (answer, _):
+        assert answer != 101
+    with live_reload(url, f"/?token={token}", protocol) as (answer, messages):
+        assert answer == 101
+        assert json.loads(next(messages)) == {"type": "connected"}
+        (worktree / "index.html").write_text("<!doctype html><title>Changed page</title>")
+        seen = []
+        for message in messages:
+            seen.append(message)
+            if '"full-reload"' in message:
+                break
+            assert len(seen) < 100, seen
+    assert "<title>Changed page</title>" in open_url(url)[1]
