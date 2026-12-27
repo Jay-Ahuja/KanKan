@@ -1,4 +1,4 @@
-"""Locks between `preview` commands that run at the same moment.
+"""Locks between `kankan` commands that run at the same moment.
 
 Each lock is a file in the state folder. The command that holds it is the only one that sets it,
 and macOS clears it when that command ends, however it ends. A second one waits. The files are
@@ -30,7 +30,7 @@ def hold(state_dir: Path, name: str, waiting: str | None = None) -> Iterator[Non
             fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             if waiting:
-                print(f"preview: {waiting}", file=sys.stderr, flush=True)
+                print(f"kankan: {waiting}", file=sys.stderr, flush=True)
             fcntl.flock(descriptor, fcntl.LOCK_EX)
         yield
     finally:

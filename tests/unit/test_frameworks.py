@@ -129,7 +129,7 @@ def test_a_python_app_in_no_or_several_places_is_refused(
     with pytest.raises(PreviewError) as failure:
         choose(top)
     message = str(failure.value)
-    assert "preview start -- <command>" in message
+    assert "kankan start -- <command>" in message
     assert all(file in message for file in files)
     assert "main.py" in message  # named as a place that was searched, too
     assert "other.py" not in message
@@ -155,8 +155,8 @@ def test_several_frameworks_are_ambiguous(top: Path) -> None:
         choose(top)
     message = str(failure.value)
     assert "Next.js, Vite, Flask" in message
-    assert "preview start -- <command>" in message
-    assert str(top / "preview.toml") in message
+    assert "kankan start -- <command>" in message
+    assert str(top / "kankan.toml") in message
 
 
 @pytest.mark.parametrize(
@@ -170,7 +170,7 @@ def test_an_unknown_project_fails_with_guidance(top: Path, content: str | None) 
         choose(top)
     message = str(failure.value)
     assert "Next.js, Vite, Create React App, Flask or FastAPI" in message
-    assert "preview start -- <command>" in message
+    assert "kankan start -- <command>" in message
     assert "command" in message
     assert "dir" in message
 
@@ -287,7 +287,7 @@ def test_a_custom_command_in_a_node_project_without_node_modules(top: Path, read
 def test_yarns_plug_and_play_needs_a_command_not_another_install(top: Path) -> None:
     package(top, "vite")
     add(top, "yarn.lock", ".pnp.cjs")
-    with pytest.raises(PreviewError, match=r"(?s)Plug'n'Play.*preview start -- <command>") as no:
+    with pytest.raises(PreviewError, match=r"(?s)Plug'n'Play.*kankan start -- <command>") as no:
         choose(top)
     assert "yarn install" not in str(no.value)
 

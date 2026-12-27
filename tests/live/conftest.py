@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-LAUNCHER = Path(__file__).resolve().parents[2] / "dist" / "bin" / "preview"
+LAUNCHER = Path(__file__).resolve().parents[2] / "dist" / "bin" / "kankan"
 # Run in a worktree: run(worktree, "start").
 Run = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -33,11 +33,11 @@ def serve_config_is_left_as_it_was() -> Iterator[None]:
 
 @pytest.fixture
 def env(tmp_path: Path) -> dict[str, str]:
-    return os.environ | {"PREVIEW_STATE_DIR": str(tmp_path / "state")}
+    return os.environ | {"KANKAN_STATE_DIR": str(tmp_path / "state")}
 
 
 @pytest.fixture
-def preview(env: dict[str, str]) -> Iterator[Run]:
+def kankan(env: dict[str, str]) -> Iterator[Run]:
     """Run the built command in a worktree. Every preview it started is stopped at the end."""
     used = set()
 

@@ -8,21 +8,21 @@ from seed import add_preview
 from tests.e2e.conftest import Run
 
 
-def test_version_and_help_work(preview: Run) -> None:
-    assert preview("--version").stdout == f"preview {__version__}\n"
-    result = preview()
+def test_version_and_help_work(kankan: Run) -> None:
+    assert kankan("--version").stdout == f"kankan {__version__}\n"
+    result = kankan()
     assert result.returncode == 0
     assert "show every preview" in result.stdout
 
 
 def test_list_shows_a_preview_added_after_the_first_look(
-    preview: Run, state: Path, worktree: Path
+    kankan: Run, state: Path, worktree: Path
 ) -> None:
-    before = preview("list")
+    before = kankan("list")
     assert (before.returncode, before.stdout) == (0, "No previews.\n")
     with open_registry(state) as registry:
         added = add_preview(registry, worktree=str(worktree), port=3456)
-    after = preview("list")
+    after = kankan("list")
     assert after.returncode == 0
     header, row = after.stdout.splitlines()
     columns = ["ID", "REPOSITORY", "BRANCH", "STATUS", "PORT", "URL", "MEMORY", "WORKTREE"]
@@ -32,21 +32,21 @@ def test_list_shows_a_preview_added_after_the_first_look(
     ]
 
 
-def test_a_damaged_registry_fails_with_a_message(preview: Run, state: Path) -> None:
+def test_a_damaged_registry_fails_with_a_message(kankan: Run, state: Path) -> None:
     state.mkdir()
     (state / FILE_NAME).write_text("this is not a database, " * 50)
-    result = preview("list")
+    result = kankan("list")
     assert result.returncode == 1
     assert result.stdout == ""
-    assert result.stderr.startswith("preview: Can't use the registry")
+    assert result.stderr.startswith("kankan: Can't use the registry")
 
 
-def test_files_in_the_current_folder_are_never_imported(preview: Run, tmp_path: Path) -> None:
+def test_files_in_the_current_folder_are_never_imported(kankan: Run, tmp_path: Path) -> None:
     project = tmp_path / "project"
     project.mkdir()
-    for name in ("sqlite3.py", "argparse.py", "preview.py"):
+    for name in ("sqlite3.py", "argparse.py", "kankan.py"):
         (project / name).write_text("raise SystemExit('imported from the worktree')\n")
-    result = preview("list", cwd=project)
+    result = kankan("list", cwd=project)
     assert (result.returncode, result.stdout) == (0, "No previews.\n")
 
 

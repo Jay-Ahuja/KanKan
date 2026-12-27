@@ -10,7 +10,7 @@ from tests.fixtures import tailscale
 from tests.fixtures.projects import add_worktree, make_repository, write_program
 
 ROOT = Path(__file__).resolve().parents[2]
-LAUNCHER = ROOT / "dist" / "bin" / "preview"
+LAUNCHER = ROOT / "dist" / "bin" / "kankan"
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -39,13 +39,13 @@ def env(tmp_path: Path, state: Path, tailscale_config: Path) -> dict[str, str]:
     return {
         "HOME": str(home),
         "PATH": f"{programs}:/usr/bin:/bin",
-        "PREVIEW_STATE_DIR": str(state),
+        "KANKAN_STATE_DIR": str(state),
         "STAND_IN_TAILSCALE": str(tailscale_config),
     }
 
 
 @pytest.fixture
-def preview(tmp_path: Path, env: dict[str, str]) -> Run:
+def kankan(tmp_path: Path, env: dict[str, str]) -> Run:
     """Run the built command as a user would. A stack trace fails the test."""
 
     def run(*args: str, cwd: Path = tmp_path) -> subprocess.CompletedProcess[str]:
@@ -75,9 +75,9 @@ def alive(worktree: Path, name: str) -> bool:
     return result.stdout.strip() not in ("", "Z")
 
 
-def only_preview(preview: Run) -> dict[str, object]:
+def only_preview(kankan: Run) -> dict[str, object]:
     """What `list` says about the only preview, without its memory: that keeps changing."""
-    [item] = json.loads(preview("list", "--json").stdout)
+    [item] = json.loads(kankan("list", "--json").stdout)
     assert isinstance(item, dict)
     del item["memory"]
     return item

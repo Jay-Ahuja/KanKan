@@ -116,8 +116,8 @@ def test_a_registry_created_by_someone_else_meanwhile_is_used(
 
 
 def test_the_state_folder_is_in_home_unless_overridden(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert state_dir() == Path("/missing-in-tests/.local/state/preview")
-    monkeypatch.setenv("PREVIEW_STATE_DIR", "/elsewhere")
+    assert state_dir() == Path("/missing-in-tests/.local/state/kankan")
+    monkeypatch.setenv("KANKAN_STATE_DIR", "/elsewhere")
     assert state_dir() == Path("/elsewhere")
 
 

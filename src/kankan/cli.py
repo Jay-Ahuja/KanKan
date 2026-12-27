@@ -48,13 +48,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     except PreviewError as error:
         if args.debug:
             raise
-        print(f"preview: {error}", file=sys.stderr)
+        print(f"kankan: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt as interruption:
         if args.debug:
             raise
         # The notes say what could not be undone.
-        lines = ["preview: Interrupted.", *getattr(interruption, "__notes__", [])]
+        lines = ["kankan: Interrupted.", *getattr(interruption, "__notes__", [])]
         print("\n".join(lines), file=sys.stderr)
         return 130
 
@@ -81,17 +81,17 @@ def _signals_as_interrupts() -> Iterator[None]:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="preview", description="Private dev-server previews for Git worktrees."
+        prog="kankan", description="Private dev-server previews for Git worktrees."
     )
-    parser.add_argument("--version", action="version", version=f"preview {__version__}")
+    parser.add_argument("--version", action="version", version=f"kankan {__version__}")
     parser.add_argument("--debug", action="store_true", help="show a stack trace on failure")
     commands = parser.add_subparsers(dest="command", metavar="<command>")
     start = commands.add_parser(
         "start",
         help="start this worktree's preview and print its URL",
-        usage="preview start [-h] [--json] [--dir FOLDER] [-- COMMAND ...]",
+        usage="kankan start [-h] [--json] [--dir FOLDER] [-- COMMAND ...]",
         epilog="COMMAND starts the server. In it, {port} and {host} stand for the address it must "
-        "listen on; it also gets them as PORT and HOST. Without one, preview.toml or the kind of "
+        "listen on; it also gets them as PORT and HOST. Without one, kankan.toml or the kind of "
         "project decides.",
     )
     start.add_argument("--dir", help="the app's folder, from the top of the worktree")
@@ -147,7 +147,7 @@ def _restart(preview_id: str | None) -> int:
 
 def _print_warnings(warnings: Iterable[str]) -> None:
     for warning in warnings:
-        print(f"preview: warning: {warning}", file=sys.stderr)
+        print(f"kankan: warning: {warning}", file=sys.stderr)
 
 
 def _print_started(started: previews.Started) -> None:
@@ -177,18 +177,18 @@ def _url(preview_id: str | None, as_json: bool) -> int:
     if seen.status == "orphaned":
         raise PreviewError(
             f"{preview.id} is orphaned: its worktree {preview.worktree} is gone. "
-            "Run `preview cleanup` to remove it."
+            "Run `kankan cleanup` to remove it."
         )
     if seen.status == "starting":
         # Not `restart`: that would end the server once the start in progress is done.
-        raise PreviewError(f"{preview.id} is starting. Run `preview start` in its worktree.")
+        raise PreviewError(f"{preview.id} is starting. Run `kankan start` in its worktree.")
     if seen.status != "running":
         # First the log: `logs` shows that of the latest start only.
-        hint = f" To see why, run `preview logs {preview.id}`." if seen.status == "crashed" else ""
+        hint = f" To see why, run `kankan logs {preview.id}`." if seen.status == "crashed" else ""
         # Not `start`: that would forget a command or folder given on the command line.
         raise PreviewError(
             f"{preview.id} is {seen.status}.{hint} "
-            f"To start it again, run `preview restart {preview.id}`."
+            f"To start it again, run `kankan restart {preview.id}`."
         )
     url = tailscale.tailnet().url(preview.port)
     print(json.dumps(_details(preview, seen.status, url, seen.branch)) if as_json else url)
@@ -198,7 +198,7 @@ def _url(preview_id: str | None, as_json: bool) -> int:
 def _find(preview_id: str | None) -> Preview:
     preview = previews.find(state_dir(), preview_id)
     if preview is None:
-        raise PreviewError("This worktree has no preview. Run `preview start`.")
+        raise PreviewError("This worktree has no preview. Run `kankan start`.")
     return preview
 
 
@@ -217,7 +217,7 @@ def _logs(preview_id: str | None, count: int, follow: bool) -> int:
 
     if secrets():
         print(
-            f"preview: *** stands for values from env files. The log with those values: {log}",
+            f"kankan: *** stands for values from env files. The log with those values: {log}",
             file=sys.stderr,
         )
     # As UTF-8 whatever the terminal's settings are: servers print arrows and the like.
@@ -246,7 +246,7 @@ def _cleanup(dry_run: bool) -> int:
             print(line)
         _print_warnings(report.warnings)
         for problem in report.problems:
-            print(f"preview: {problem}", file=sys.stderr)
+            print(f"kankan: {problem}", file=sys.stderr)
     if not report.done and not report.problems:
         print("Nothing to clean up.")
     return 1 if report.problems else 0
@@ -262,7 +262,7 @@ def _list(as_json: bool) -> int:
         urls = {preview.id: tailnet.url(preview.port) for preview in running if tailnet}
     except PreviewError as error:
         # The list is still useful without URLs.
-        print(f"preview: warning: No URLs shown. {error}", file=sys.stderr)
+        print(f"kankan: warning: No URLs shown. {error}", file=sys.stderr)
     details = []
     for seen in items:
         item = _details(seen.preview, seen.status, urls.get(seen.preview.id), seen.branch)

@@ -4,7 +4,7 @@ Status: approved. Source of truth: docs/specs/01-preview-cli.md
 
 ## Goals
 
-- An agent in any Git worktree runs `preview start` and gets an HTTPS URL that opens only on the user's tailnet.
+- An agent in any Git worktree runs `kankan start` and gets an HTTPS URL that opens only on the user's tailnet.
 - Many worktrees can run previews at once without affecting each other.
 
 ## Non-goals
@@ -27,7 +27,7 @@ Status: approved. Source of truth: docs/specs/01-preview-cli.md
 - [x] AC9: Each listed framework is detected with the right command; ambiguous or unknown projects fail with guidance [unit]
 - [x] AC10: Next.js, Vite, Flask and FastAPI sample apps each load through their URL [e2e]
 - [x] AC11: Missing dependencies produce the right install command for the lockfile [unit]
-- [x] AC12: `preview.toml` settings apply; env files fall back to the main checkout; values never appear in output or the registry [unit]
+- [x] AC12: `kankan.toml` settings apply; env files fall back to the main checkout; values never appear in output or the registry [unit]
 - [x] AC13: A Next.js project without the needed `allowedDevOrigins` gets the exact line; with it, live reload works through the URL [e2e]
 - [x] AC14: `list` reports running, stopped, crashed and orphaned correctly [unit]
 - [x] AC15: `cleanup` removes orphans and leftovers, and leaves healthy previews and unrelated processes alone; `--dry-run` changes nothing [e2e]

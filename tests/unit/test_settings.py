@@ -1,4 +1,4 @@
-"""preview.toml and env files."""
+"""kankan.toml and env files."""
 
 import json
 import re
@@ -29,12 +29,12 @@ def top(tmp_path: Path, main: Path) -> Path:
 
 def test_without_a_file_the_defaults_apply(top: Path) -> None:
     assert settings.load(top) == Settings(None, ".", (), {}, "/", 60.0)
-    (top / "preview.toml").write_text("")
+    (top / "kankan.toml").write_text("")
     assert settings.load(top) == Settings()
 
 
 def test_every_setting_is_read(top: Path) -> None:
-    (top / "preview.toml").write_text(
+    (top / "kankan.toml").write_text(
         """
         command = "npm run dev -- --port {port}"
         dir = "web"
@@ -84,11 +84,11 @@ def test_every_setting_is_read(top: Path) -> None:
     ],
 )
 def test_a_wrong_setting_is_refused_by_name(top: Path, content: str, problem: str) -> None:
-    (top / "preview.toml").write_text(content)
+    (top / "kankan.toml").write_text(content)
     with pytest.raises(PreviewError) as failure:
         settings.load(top)
     assert problem in str(failure.value)
-    assert str(top / "preview.toml") in str(failure.value)
+    assert str(top / "kankan.toml") in str(failure.value)
 
 
 def test_the_app_folder_must_be_a_folder_inside_the_worktree(top: Path, main: Path) -> None:

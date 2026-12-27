@@ -18,7 +18,7 @@ def no_real_user_state(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test that forgets to inject its state folder fails instead of using the real one."""
     for name in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
         monkeypatch.setenv(name, "/missing-in-tests")
-    monkeypatch.delenv("PREVIEW_STATE_DIR", raising=False)
+    monkeypatch.delenv("KANKAN_STATE_DIR", raising=False)
     # Without the stand-in on PATH there is no tailscale, so a test can't reach the real one.
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
 

@@ -1,6 +1,6 @@
 """Stand-in for a project's `node_modules/.bin/vite`, and for `next`.
 
-The real ones are run by tests/live. This copies what preview relies on there: the arguments, one
+The real ones are run by tests/live. This copies what kankan relies on there: the arguments, one
 process that serves and stays in its group, and Vite's 403 for unknown hostnames. In a project with
 a next.config.js it copies Next.js 16.5.3 instead, whose dev server answers 403 to requests for
 `/_next` when the hostname in Origin is another one than its own and isn't in that file.
@@ -87,7 +87,7 @@ def main() -> None:
     end.start()
     if mode == "silent":
         signal.pause()
-    everywhere = "0.0.0.0"  # noqa: S104 - the mistake that preview must catch
+    everywhere = "0.0.0.0"  # noqa: S104 - the mistake that kankan must catch
     if mode != "daemon":
         server = Server((everywhere if mode == "exposed" else args.host, args.port), Handler)
     if mode == "exposed on another port":

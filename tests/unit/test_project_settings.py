@@ -1,4 +1,4 @@
-"""Starts that follow preview.toml, `--dir` and `-- <command>`, with real processes."""
+"""Starts that follow kankan.toml, `--dir` and `-- <command>`, with real processes."""
 
 import json
 import os
@@ -32,7 +32,7 @@ Run = Callable[..., tuple[int, str, str]]
 
 @pytest.fixture
 def run(state: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Run:
-    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
 
     def command(*args: str) -> tuple[int, str, str]:
         code = main(args)
@@ -49,7 +49,7 @@ def environment(folder: Path) -> dict[str, str]:
 
 
 def configure(worktree: Path, content: str) -> None:
-    (worktree / "preview.toml").write_text(content)
+    (worktree / "kankan.toml").write_text(content)
 
 
 def test_the_settings_apply_to_the_server(worktree: Path, state: Path) -> None:
@@ -64,7 +64,7 @@ def test_the_settings_apply_to_the_server(worktree: Path, state: Path) -> None:
     assert running(worktree / "web")
     found = environment(worktree / "web")
     assert found["LOG_LEVEL"] == "debug"
-    # preview's own values can't be replaced: the Serve entry leads to them.
+    # kankan's own values can't be replaced: the Serve entry leads to them.
     assert (found["PORT"], found["HOST"]) == (str(started.port), "127.0.0.1")
     assert (found["PWD"], found["BROWSER"]) == (str(worktree / "web"), "none")
     assert (worktree / "web" / "requests").read_text() == "/health?full=1\n"
@@ -242,7 +242,7 @@ def test_a_running_preview_says_that_another_command_was_ignored(
         assert code == 0
         assert "was already running" in out
         assert "warning" in err
-        assert "`preview stop`" in err
+        assert "`kankan stop`" in err
     assert rows(state) == [row]
     # The same ones again are no reason to warn.
     same = ["--dir", ".", "--", *shlex.split(row.command)]

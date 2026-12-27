@@ -12,7 +12,7 @@ MAIN = "from kankan.cli import main\n\nraise SystemExit(main())\n"
 def build(target: Path) -> Path:
     """Replace target with a fresh copy and return its launcher."""
     app = target / "app"
-    launcher = target / "bin" / "preview"
+    launcher = target / "bin" / "kankan"
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(

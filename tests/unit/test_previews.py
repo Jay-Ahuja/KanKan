@@ -110,7 +110,7 @@ def test_an_entry_changed_by_someone_else_is_left_alone(
     with pytest.raises(PreviewError, match="someone else changed the Serve entry"):
         previews.start(state)
     assert running(worktree)
-    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
     assert main(["stop"]) == 0
     output = capsys.readouterr()
     assert output.out == f"Stopped {started.id}.\n"
@@ -142,7 +142,7 @@ def test_a_failed_removal_is_kept_for_the_next_stop(
     started = previews.start(state).preview
     config = json.loads(tailscale_config.read_text())
     write_config(tailscale_config, serve=config["serve"], serve_fails=True)
-    with pytest.raises(PreviewError, match=f"(?s)could not be removed.*preview stop {started.id}"):
+    with pytest.raises(PreviewError, match=f"(?s)could not be removed.*kankan stop {started.id}"):
         previews.stop(state)
     assert not running(worktree)
     assert rows(state) == [started]
@@ -221,14 +221,14 @@ def test_a_failed_undo_after_an_interruption_is_reported_too(
 
     monkeypatch.setattr(previews, "_wait_until_ready", interrupt)
     monkeypatch.setattr(tailscale, "remove_entry", refuse)
-    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
     handlers = [signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGHUP)]
     assert main(["start"]) == 130
     assert handlers == [signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGHUP)]
     error = capsys.readouterr().err
-    assert error.startswith("preview: Interrupted.\nUndoing the start failed too.")
+    assert error.startswith("kankan: Interrupted.\nUndoing the start failed too.")
     assert "no Tailscale" in error
-    assert "Run `preview stop" in error
+    assert "Run `kankan stop" in error
 
 
 def test_an_ignored_hangup_stays_ignored_during_a_start() -> None:
@@ -310,7 +310,7 @@ def test_list_works_without_tailscale_and_warns_about_urls(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     started = previews.start(state)
-    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
     assert main(["list"]) == 0
     assert started.url in capsys.readouterr().out
     with monkeypatch.context() as patch:

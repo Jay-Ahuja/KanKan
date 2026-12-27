@@ -7,7 +7,7 @@ Template: https://github.com/Jay-Ahuja/callista v4.1.0
 <!-- Filled in by /callista:bootstrap-project. Keep every command exact and runnable from a fresh clone. -->
 
 - Install: `make install` (creates `.venv` and turns on the pre-commit check)
-- Run from source: `make run ARGS="list"` (uses the development registry in `.preview-dev`, never the real one)
+- Run from source: `make run ARGS="list"` (uses the development registry in `.kankan-dev`, never the real one)
 - Test (unit): `make test`
 - Test (browser/e2e): `make e2e` (builds first; runs the built command with a temporary state folder and a stand-in `tailscale`)
 - Test (live): `make live` (**uses this Mac's real Tailscale**; never part of the other commands or CI)

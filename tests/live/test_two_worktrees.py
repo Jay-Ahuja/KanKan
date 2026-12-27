@@ -36,12 +36,12 @@ def repository(name: str, folder: Path) -> Path:
 
 @pytest.fixture(params=["sample", "daydreamer"])
 def two_worktrees(request: pytest.FixtureRequest) -> Iterator[list[Path]]:
-    """Two worktrees, installed with the command that `preview start` prints. Always deleted."""
-    with tempfile.TemporaryDirectory(prefix="preview-live-") as name:
+    """Two worktrees, installed with the command that `kankan start` prints. Always deleted."""
+    with tempfile.TemporaryDirectory(prefix="kankan-live-") as name:
         folder = Path(name).resolve()
         main = repository(request.param, folder)
         env = os.environ | {
-            "PREVIEW_STATE_DIR": str(folder / "state"),
+            "KANKAN_STATE_DIR": str(folder / "state"),
             "npm_config_cache": str(folder / "npm-cache"),
             "npm_config_audit": "false",
             "npm_config_fund": "false",
@@ -69,11 +69,11 @@ def two_worktrees(request: pytest.FixtureRequest) -> Iterator[list[Path]]:
             yield list(pool.map(install, ["one", "two"]))
 
 
-# `preview` comes last, so that its servers are stopped before the worktrees are deleted.
-def test_two_worktrees_run_together_and_stop_apart(two_worktrees: list[Path], preview: Run) -> None:
+# `kankan` comes last, so that its servers are stopped before the worktrees are deleted.
+def test_two_worktrees_run_together_and_stop_apart(two_worktrees: list[Path], kankan: Run) -> None:
     one, two = two_worktrees
     with ThreadPoolExecutor() as pool:
-        started = list(pool.map(lambda worktree: preview(worktree, "start", "--json"), (one, two)))
+        started = list(pool.map(lambda worktree: kankan(worktree, "start", "--json"), (one, two)))
     for result in started:
         assert result.returncode == 0, result.stderr
     first, second = (json.loads(result.stdout) for result in started)
@@ -85,14 +85,14 @@ def test_two_worktrees_run_together_and_stop_apart(two_worktrees: list[Path], pr
         assert open_url(f"{item['url']}/{MARK}") == ("200", worktree.name)
 
     def statuses() -> dict[str, str]:
-        listed = json.loads(preview(one, "list", "--json").stdout)
+        listed = json.loads(kankan(one, "list", "--json").stdout)
         return {item["id"]: item["status"] for item in listed}
 
     works(first, one)
     works(second, two)
     assert statuses() == {first["id"]: "running", second["id"]: "running"}
 
-    assert preview(one, "stop").stdout == f"Stopped {first['id']}.\n"
+    assert kankan(one, "stop").stdout == f"Stopped {first['id']}.\n"
     with pytest.raises(ConnectionRefusedError):
         socket.create_connection(("127.0.0.1", urlsplit(first["url"]).port or 0), timeout=5)
     works(second, two)

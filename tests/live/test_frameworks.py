@@ -1,6 +1,6 @@
 """Real worktrees of every framework but Vite, reached through this Mac's real Tailscale.
 
-They are installed in temporary folders with the very command that `preview start` prints. The
+They are installed in temporary folders with the very command that `kankan start` prints. The
 spec approves these packages for sample apps.
 """
 
@@ -69,7 +69,7 @@ def worktrees(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     """One worktree per framework, all installed at the same time to save minutes."""
     folder = tmp_path_factory.mktemp("frameworks")
     env = os.environ | {
-        "PREVIEW_STATE_DIR": str(folder / "state"),
+        "KANKAN_STATE_DIR": str(folder / "state"),
         "npm_config_cache": str(folder / "npm-cache"),
         "npm_config_audit": "false",
         "npm_config_fund": "false",
@@ -97,9 +97,9 @@ def worktrees(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
         return dict(zip(PROJECTS, pool.map(install, PROJECTS), strict=True))
 
 
-def start(preview: Run, worktree: Path) -> tuple[str, str]:
+def start(kankan: Run, worktree: Path) -> tuple[str, str]:
     """The URL, and what was printed besides it."""
-    started = preview(worktree, "start", "--json")
+    started = kankan(worktree, "start", "--json")
     assert started.returncode == 0, started.stderr
     return json.loads(started.stdout)["url"], started.stderr
 
@@ -109,10 +109,10 @@ def start(preview: Run, worktree: Path) -> tuple[str, str]:
     [("flask", "app.py", "Hello from Flask"), ("fastapi", "main.py", "Hello from FastAPI")],
 )
 def test_a_python_worktree_is_reachable_and_reloads(
-    preview: Run, worktrees: dict[str, Path], name: str, file: str, text: str
+    kankan: Run, worktrees: dict[str, Path], name: str, file: str, text: str
 ) -> None:
     worktree = worktrees[name]
-    url, warnings = start(preview, worktree)
+    url, warnings = start(kankan, worktree)
     assert warnings == ""
     status, page = open_url(url)
     assert (status, text in page) == ("200", True)
@@ -132,7 +132,7 @@ def test_a_python_worktree_is_reachable_and_reloads(
     ):
         assert time.monotonic() < deadline, "the change never showed"
         time.sleep(0.5)
-    assert preview(worktree, "stop").returncode == 0
+    assert kankan(worktree, "stop").returncode == 0
     with pytest.raises(ConnectionRefusedError):
         socket.create_connection(("127.0.0.1", urlsplit(url).port or 0), timeout=5)
 
@@ -197,10 +197,10 @@ def live_reload(url: str, path: str) -> Iterator[tuple[int, Iterator[str]]]:
 
 
 def test_next_live_reload_works_once_the_printed_line_is_added(
-    preview: Run, worktrees: dict[str, Path]
+    kankan: Run, worktrees: dict[str, Path]
 ) -> None:
     worktree = worktrees["next"]
-    url, warnings = start(preview, worktree)
+    url, warnings = start(kankan, worktree)
     status, page = open_url(url)
     assert (status, "Hello from Next.js" in page) == ("200", True)
     line = warnings.splitlines()[-1].strip()
@@ -213,7 +213,7 @@ def test_next_live_reload_works_once_the_printed_line_is_added(
         assert answer != 101
 
     (worktree / "next.config.js").write_text(f"module.exports = {{\n  {line}\n}}\n")
-    restarted = preview(worktree, "restart")
+    restarted = kankan(worktree, "restart")
     assert (restarted.returncode, restarted.stderr) == (0, "")
     assert "Hello from Next.js" in open_url(url)[1]
     assert open_url(probe, from_page)[0] == "404"
@@ -234,15 +234,15 @@ def react_worktree(worktrees: dict[str, Path]) -> Path:
     """The Create React App worktree as it was committed, whatever an earlier test changed."""
     worktree = worktrees["cra"]
     git(worktree, "checkout", "--quiet", "--", ".")
-    (worktree / "preview.toml").unlink(missing_ok=True)
+    (worktree / "kankan.toml").unlink(missing_ok=True)
     return worktree
 
 
 def test_a_create_react_app_worktree_is_reachable_and_reloads(
-    preview: Run, react_worktree: Path
+    kankan: Run, react_worktree: Path
 ) -> None:
     worktree = react_worktree
-    url, warnings = start(preview, worktree)
+    url, warnings = start(kankan, worktree)
     assert warnings == ""
     status, page = open_url(url)
     assert (status, "<title>Create React App</title>" in page) == ("200", True)
@@ -265,7 +265,7 @@ def test_a_create_react_app_worktree_is_reachable_and_reloads(
                 break
             assert len(seen) < 100, seen
     assert "Changed in React" in open_url(f"{url}{script}")[1]
-    assert preview(worktree, "stop").returncode == 0
+    assert kankan(worktree, "stop").returncode == 0
     with pytest.raises(ConnectionRefusedError):
         socket.create_connection(("127.0.0.1", urlsplit(url).port or 0), timeout=5)
 
@@ -290,25 +290,25 @@ def backend() -> Iterator[str]:
 
 
 def test_create_react_app_with_a_proxy_works_once_the_printed_line_is_added(
-    preview: Run, react_worktree: Path, backend: str
+    kankan: Run, react_worktree: Path, backend: str
 ) -> None:
     worktree = react_worktree
     package = REACT_PACKAGE | {"proxy": backend}
     (worktree / "package.json").write_text(json.dumps(package))
-    refused = preview(worktree, "start")
+    refused = kankan(worktree, "start")
     assert refused.returncode == 1
     line = refused.stderr.splitlines()[-1].strip()
     assert line == 'env = { DANGEROUSLY_DISABLE_HOST_CHECK = "true" }'
-    (worktree / "preview.toml").write_text(f"{line}\n")
+    (worktree / "kankan.toml").write_text(f"{line}\n")
 
     # The line is needed: this server doesn't get to see it, and can't start.
     without = "unset DANGEROUSLY_DISABLE_HOST_CHECK; exec node_modules/.bin/react-scripts start"
-    unaided = preview(worktree, "start", "--", "sh", "-c", without)
+    unaided = kankan(worktree, "start", "--", "sh", "-c", without)
     assert unaided.returncode == 1, unaided.stdout
     assert "ended with exit code 1 before it answered" in unaided.stderr
     assert "options.allowedHosts[0] should be a non-empty string" in unaided.stderr
 
-    url, warnings = start(preview, worktree)
+    url, warnings = start(kankan, worktree)
     assert warnings == ""
     status, page = open_url(url)
     assert (status, "<title>Create React App</title>" in page) == ("200", True)

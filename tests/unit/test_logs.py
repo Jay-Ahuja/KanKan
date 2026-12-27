@@ -171,7 +171,7 @@ def test_a_log_is_trimmed_to_whole_lines_while_a_server_writes_to_it(
 
 
 def test_logs_that_cannot_be_used_are_reported(state: Path, log: Path) -> None:
-    with pytest.raises(PreviewError, match=r"no log at .*other\.log\. `preview start`"):
+    with pytest.raises(PreviewError, match=r"no log at .*other\.log\. `kankan start`"):
         list(logs.read(log.with_name("other.log"), 1, False, no_secrets))
     with pytest.raises(PreviewError, match="Can't read the log"):
         list(logs.read(log.parent, 1, False, no_secrets))
@@ -252,7 +252,7 @@ def test_a_start_that_moves_to_another_port_keeps_the_previous_log(
 @pytest.fixture
 def saved(worktree: Path, state: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The log of a stopped preview of the current worktree."""
-    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
     with open_registry(state) as registry:
         preview = add_preview(
             registry, worktree=str(worktree), repository_path=str(worktree.with_name("shop"))
@@ -297,7 +297,7 @@ def test_ctrl_c_is_the_normal_end_of_following_only(
 def test_logs_never_shows_env_file_values(
     saved: Path, worktree: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (worktree / "preview.toml").write_text('env_files = [".env.local"]\n')
+    (worktree / "kankan.toml").write_text('env_files = [".env.local"]\n')
     (worktree / ".env.local").write_text("KEY=hunter2\n")
     saved.write_text("connecting with hunter2\n")
     assert main(["logs"]) == 0
@@ -323,9 +323,9 @@ def test_logs_never_shows_env_file_values(
 def test_logs_without_a_preview_says_so(
     worktree: Path, state: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
     assert main(["logs"]) == 1
-    assert "This worktree has no preview. Run `preview start`." in capsys.readouterr().err
+    assert "This worktree has no preview. Run `kankan start`." in capsys.readouterr().err
 
 
 def test_a_new_server_gets_a_new_log_file(tmp_path: Path) -> None:

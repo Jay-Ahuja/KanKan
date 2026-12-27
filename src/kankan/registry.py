@@ -134,7 +134,7 @@ def _migrate(connection: sqlite3.Connection) -> None:
         version = _version(connection)
         if version > len(MIGRATIONS):
             raise PreviewError(
-                "The registry was written by a newer version of preview. Install that version."
+                "The registry was written by a newer version of kankan. Install that version."
             )
         for migration in MIGRATIONS[version:]:
             connection.execute(migration)

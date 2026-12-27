@@ -19,7 +19,7 @@ def home(env: dict[str, str], tmp_path: Path) -> Path:
     """The home that install.sh sees, with a python3 that is new enough on PATH."""
     write_python(tmp_path, [sys.executable])
     # The installed command must find its state in this home by itself.
-    del env["PREVIEW_STATE_DIR"]
+    del env["KANKAN_STATE_DIR"]
     env["PATH"] = f"{env['HOME']}/.local/bin:{env['PATH']}"
     return Path(env["HOME"])
 
@@ -54,25 +54,25 @@ def test_install_use_reinstall_and_uninstall(
     assert installed.returncode == 0, installed.stderr
     assert (home / ".codex/AGENTS.md").is_file()
 
-    started = run(env, worktree, "preview start --json")
+    started = run(env, worktree, "kankan start --json")
     assert started.returncode == 0, started.stderr
     preview_id = json.loads(started.stdout)["id"]
     try:
         refused = run(env, worktree, f"{SCRIPT} --uninstall")
         assert refused.returncode == 1
-        assert f"preview stop {preview_id}" in refused.stderr
+        assert f"kankan stop {preview_id}" in refused.stderr
         # Installing again doesn't disturb what runs. By sh, which must work too.
         again = run(env, worktree, f"/bin/sh {SCRIPT}")
         assert again.returncode == 0, again.stderr
-        [item] = json.loads(run(env, worktree, "preview list --json").stdout)
+        [item] = json.loads(run(env, worktree, "kankan list --json").stdout)
         assert item["status"] == "running"
     finally:
-        stopped = run(env, worktree, "preview stop")
+        stopped = run(env, worktree, "kankan stop")
     assert stopped.stdout == f"Stopped {preview_id}.\n"
 
     removed = run(env, worktree, f"{SCRIPT} --uninstall")
     assert removed.returncode == 0, removed.stderr
-    assert run(env, worktree, "preview list").returncode == 127
+    assert run(env, worktree, "kankan list").returncode == 127
     assert not (home / ".codex/AGENTS.md").exists()
     assert serve_entries(tailscale_config) == entries
 

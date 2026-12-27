@@ -35,7 +35,7 @@ def test_a_second_holder_waits_and_says_so_if_asked(
         order.append("first")
     thread.join(timeout=5)
     assert order == ["first", "second"]
-    assert capsys.readouterr().err == (f"preview: {message}\n" if message else "")
+    assert capsys.readouterr().err == (f"kankan: {message}\n" if message else "")
     # Nobody to wait for: nothing to say.
     with locks.hold(tmp_path, "same", waiting="Waiting for the first."):
         pass

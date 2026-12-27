@@ -1,5 +1,5 @@
 [project]
-name = "preview"
+name = "kankan"
 description = "Private preview deployment manager for Git worktrees"
 requires-python = ">=3.11"
 dependencies = [] # standard library only: spec decision 23

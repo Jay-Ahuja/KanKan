@@ -43,7 +43,7 @@ def other(tmp_path: Path, worktree: Path) -> Path:
 @pytest.fixture
 def cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[int], None]:
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    path = tmp_path / "home" / ".config" / "preview" / "config.toml"
+    path = tmp_path / "home" / ".config" / "kankan" / "config.toml"
     path.parent.mkdir(parents=True)
 
     def write(number: int) -> None:
@@ -130,7 +130,7 @@ def test_at_the_cap_start_lists_what_runs_and_stops_nothing(
     assert "The cap on running previews (1) is reached" in message
     assert f"{first.preview.id}  running  {other}" in message
     assert leftover.id not in message
-    assert "preview stop <id>" in message
+    assert "kankan stop <id>" in message
     assert running(other)
     assert running(worktree, "child.pid")
     assert {row.state for row in rows(state)} == {"running"}
@@ -174,7 +174,7 @@ def test_restart_and_stop_without_an_id_touch_only_this_worktrees_preview(
 def test_restart_uses_the_recorded_command_and_starts_a_stopped_preview(
     worktree: Path, state: Path
 ) -> None:
-    with pytest.raises(PreviewError, match=r"no preview\. Run `preview start`"):
+    with pytest.raises(PreviewError, match=r"no preview\. Run `kankan start`"):
         previews.restart(state)
     started = previews.start(state).preview
     previews.stop(state)
@@ -420,9 +420,9 @@ def test_a_restart_interrupted_while_it_stops_the_server_finishes_stopping_it(
 ) -> None:
     previews.start(state)
     interrupted_while_ending(number)
-    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
     assert main(["restart"]) == 130
-    assert capsys.readouterr().err == "preview: Interrupted.\n"
+    assert capsys.readouterr().err == "kankan: Interrupted.\n"
     assert len(servers) == 1
     assert not running(worktree)
     assert json.loads(tailscale_config.read_text())["serve"] == SERVE_STATUS
@@ -483,7 +483,7 @@ def test_a_new_server_does_not_hide_that_its_old_entry_was_changed(
         # It crashed, so start brings up a new one.
         os.killpg(servers[0].pid, signal.SIGKILL)
         servers[0].wait()
-    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
     assert main(command.split()) == 0
     output = capsys.readouterr()
     [new] = rows(state)
@@ -491,7 +491,7 @@ def test_a_new_server_does_not_hide_that_its_old_entry_was_changed(
     assert f"https://{NAME}:{new.port}" in output.out
     assert "warning" not in output.out
     assert output.err == (
-        f"preview: warning: The Serve entry on port {old.port} was changed by someone else, "
+        f"kankan: warning: The Serve entry on port {old.port} was changed by someone else, "
         "so it was left alone.\n"
     )
 

@@ -29,7 +29,7 @@ def worktree(tmp_path: Path) -> Path:
 
 
 def test_a_vite_worktree_is_reachable_until_it_is_stopped(
-    preview: Run, worktree: Path, env: dict[str, str]
+    kankan: Run, worktree: Path, env: dict[str, str]
 ) -> None:
     before = tailscale_json("serve", "status")
     # From a real terminal, which hangs up when the shell ends.
@@ -42,12 +42,12 @@ def test_a_vite_worktree_is_reachable_until_it_is_stopped(
         text=True,
         timeout=90,
     )
-    [item] = json.loads(preview(worktree, "list", "--json").stdout)
+    [item] = json.loads(kankan(worktree, "list", "--json").stdout)
     assert item["status"] == "running", started.stdout
     assert item.pop("memory") > 0  # start doesn't print it
     url = item["url"]
     assert url in started.stdout
-    assert preview(worktree, "url").stdout == f"{url}\n"
+    assert kankan(worktree, "url").stdout == f"{url}\n"
 
     # The app and its Serve entry use the same port number, and Vite accepts the Tailscale name.
     status, page = open_url(url)
@@ -62,14 +62,14 @@ def test_a_vite_worktree_is_reachable_until_it_is_stopped(
     connection.close()
 
     assert tailscale_json("serve", "status") != before
-    stopped = preview(worktree, "stop")
+    stopped = kankan(worktree, "stop")
     assert (stopped.returncode, stopped.stdout) == (0, f"Stopped {item['id']}.\n")
     assert tailscale_json("serve", "status") == before
     with pytest.raises(ConnectionRefusedError):
         http.client.HTTPConnection("127.0.0.1", item["port"], timeout=5).connect()
     # The port is free at once, so the same preview comes back at the same URL.
-    assert json.loads(preview(worktree, "start", "--json").stdout) == item
+    assert json.loads(kankan(worktree, "start", "--json").stdout) == item
     assert open_url(url)[0] == "200"
-    restarted = preview(worktree, "restart")
+    restarted = kankan(worktree, "restart")
     assert restarted.stdout == f"{item['id']} is running.\n{url}\n", restarted.stderr
     assert open_url(url)[0] == "200"

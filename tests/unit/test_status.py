@@ -30,7 +30,7 @@ BEFORE_THE_RESTART = "2020-01-01T00:00:00+00:00"
 
 @pytest.fixture(autouse=True)
 def use_state(state: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
 
 
 def ended(started: str) -> dict[str, Any]:
@@ -211,11 +211,11 @@ def test_url_says_what_to_do_about_an_orphaned_or_crashed_preview(
         saved = add_preview(registry, worktree=str(worktree), **ended(now))
     assert main(["url", saved.id]) == 1
     error = capsys.readouterr().err
-    assert f"is crashed. To see why, run `preview logs {saved.id}`. To start it again" in error
+    assert f"is crashed. To see why, run `kankan logs {saved.id}`. To start it again" in error
     shutil.rmtree(worktree)
     assert main(["url", saved.id]) == 1
     error = capsys.readouterr().err
-    assert f"is orphaned: its worktree {worktree} is gone. Run `preview cleanup`" in error
+    assert f"is orphaned: its worktree {worktree} is gone. Run `kankan cleanup`" in error
 
 
 def recreate(worktree: Path, repository: Path, server_started: str) -> None:
@@ -315,7 +315,7 @@ def test_url_advises_what_brings_a_preview_back_with_its_own_command(
     assert main(["url"]) == 1
     error = capsys.readouterr().err
     assert f"{first.id} is {status}." in error
-    advice = f"preview restart {first.id}"
+    advice = f"kankan restart {first.id}"
     assert error.rstrip().endswith(f"To start it again, run `{advice}`.")
     assert main(shlex.split(advice)[1:]) == 0
     [row] = rows(state)
@@ -331,14 +331,14 @@ def test_url_of_a_starting_preview_never_advises_restart(
         saved = add_preview(registry, worktree=str(worktree), state="starting")
     assert main(["url", saved.id]) == 1
     error = capsys.readouterr().err
-    assert f"{saved.id} is starting. Run `preview start` in its worktree." in error
+    assert f"{saved.id} is starting. Run `kankan start` in its worktree." in error
 
 
 @pytest.mark.usefixtures("tailscale_config", "servers")
 def test_at_the_cap_start_suggests_cleanup_only_when_something_is_orphaned(
     worktree: Path, state: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = tmp_path / "home" / ".config" / "preview" / "config.toml"
+    config = tmp_path / "home" / ".config" / "kankan" / "config.toml"
     config.parent.mkdir(parents=True)
     config.write_text("max_running = 1\n")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
@@ -346,7 +346,7 @@ def test_at_the_cap_start_suggests_cleanup_only_when_something_is_orphaned(
     monkeypatch.chdir(add_worktree(tmp_path / "shop", tmp_path / "search", "search"))
     with pytest.raises(PreviewError, match=f"{first.id}  running  ") as failure:
         previews.start(state)
-    assert "preview cleanup" not in str(failure.value)
+    assert "kankan cleanup" not in str(failure.value)
     shutil.rmtree(worktree)
-    with pytest.raises(PreviewError, match=f"(?s){first.id}  orphaned  .*`preview cleanup`"):
+    with pytest.raises(PreviewError, match=f"(?s){first.id}  orphaned  .*`kankan cleanup`"):
         previews.start(state)

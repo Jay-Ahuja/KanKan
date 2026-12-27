@@ -27,7 +27,7 @@ from kankan.registry import Preview, Registry, open_registry
 
 LOG_LINES_ON_FAILURE = 20
 # Next.js checks the origin of every request below /_next before it looks for the file.
-NEXT_PROBE = "/_next/static/preview-origin-check.js"
+NEXT_PROBE = "/_next/static/kankan-origin-check.js"
 NEXT_PROBE_TIMEOUT = 10.0
 STAY = "Use a command that keeps the server in the foreground."
 # How many more ports a start tries when other programs take the one it reserved.
@@ -81,7 +81,7 @@ def _plan(
     """Read the project and its settings. Fails if a server can't start from them.
 
     `recorded` is what a restart runs again. Otherwise the command and the folder come from the
-    command line, then from preview.toml, then from detection.
+    command line, then from kankan.toml, then from detection.
     """
     chosen = settings.load(worktree.path)
     folder = settings.app_folder(worktree.path, recorded.dir if recorded else app_dir or chosen.dir)
@@ -149,7 +149,7 @@ def _ignored(
         return ()
     return (
         "It runs with an earlier command or folder, and this one was ignored. "
-        "To use this one, run `preview stop`, then start it again.",
+        "To use this one, run `kankan stop`, then start it again.",
     )
 
 
@@ -160,13 +160,13 @@ def restart(state_dir: Path, preview_id: str | None = None) -> Started:
         with alone(registry, path):
             existing = registry.by_worktree(path)
             if existing is None:
-                raise PreviewError("This worktree has no preview. Run `preview start`.")
+                raise PreviewError("This worktree has no preview. Run `kankan start`.")
             tailnet = tailscale.connected()
             worktree = worktree_at(Path(path))
             if worktree is None:
                 raise PreviewError(
                     f"{path} is no longer a Git worktree, so {existing.id} can't start there. "
-                    f"To stop it, run `preview stop {existing.id}`."
+                    f"To stop it, run `kankan stop {existing.id}`."
                 )
             _require_room(registry, worktree)
             app = App(existing.framework, existing.command, existing.app_dir)
@@ -297,14 +297,14 @@ def _worktree_path(registry: Registry, preview_id: str | None) -> str:
         return str(current_worktree().path)
     preview = registry.by_id(preview_id)
     if preview is None:
-        raise PreviewError(f"No preview has the ID {preview_id}. Run `preview list` to see them.")
+        raise PreviewError(f"No preview has the ID {preview_id}. Run `kankan list` to see them.")
     return preview.worktree
 
 
 def alone(registry: Registry, worktree: str) -> AbstractContextManager[None]:
     """Let one command at a time change a worktree's preview. Read its record only inside."""
     name = hashlib.sha256(worktree.encode()).hexdigest()
-    waiting = f"Waiting for another preview command for {worktree} to finish."
+    waiting = f"Waiting for another kankan command for {worktree} to finish."
     return locks.hold(registry.state_dir, name, waiting)
 
 
@@ -329,11 +329,11 @@ def _require_room(registry: Registry, worktree: Worktree) -> None:
         seen = look(active)
         lines = [
             f"The cap on running previews ({cap}) is reached. Stop one that isn't needed with "
-            f"`preview stop <id>`. The cap is max_running in {config.path()}. Running now:",
+            f"`kankan stop <id>`. The cap is max_running in {config.path()}. Running now:",
             *(f"  {one.preview.id}  {one.status}  {one.preview.worktree}" for one in seen),
         ]
         if any(one.status == "orphaned" for one in seen):
-            lines.append("To stop the orphaned ones, run `preview cleanup`.")
+            lines.append("To stop the orphaned ones, run `kankan cleanup`.")
         raise PreviewError("\n".join(lines))
 
 
@@ -352,7 +352,7 @@ def _restore_entry(registry: Registry, port: int) -> None:
         elif not serve.is_ours(port):
             raise PreviewError(
                 f"The server is running, but someone else changed the Serve entry on port {port}. "
-                "Run `preview stop`, then `preview start` to move to another port."
+                "Run `kankan stop`, then `kankan start` to move to another port."
             )
 
 
@@ -573,7 +573,7 @@ def end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bo
     except PreviewError as error:
         problems.append(
             f"The Serve entry on port {preview.port} could not be removed. {error}\n"
-            f"Run `preview stop {preview.id}` again to retry."
+            f"Run `kankan stop {preview.id}` again to retry."
         )
     if problems:
         raise PreviewError("\n".join(problems))

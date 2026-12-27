@@ -1,4 +1,4 @@
-"""What preview reads from Git about the current folder."""
+"""What kankan reads from Git about the current folder."""
 
 from pathlib import Path
 

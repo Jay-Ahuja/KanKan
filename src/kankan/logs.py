@@ -1,6 +1,6 @@
 """Each server's output: its current log and the one before it, in the state folder.
 
-Servers write to their log themselves, so nothing of `preview` runs to keep it small. `start` and
+Servers write to their log themselves, so nothing of `kankan` runs to keep it small. `start` and
 `cleanup` trim one that is over the limit.
 """
 
@@ -129,7 +129,7 @@ def _open(log: Path) -> FileIO:
     try:
         return FileIO(log)
     except FileNotFoundError:
-        raise PreviewError(f"There is no log at {log}. `preview start` begins a new one.") from None
+        raise PreviewError(f"There is no log at {log}. `kankan start` begins a new one.") from None
     except OSError as error:
         raise PreviewError(f"Can't read the log {log}: {error.strerror}") from error
 

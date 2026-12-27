@@ -12,7 +12,7 @@ from kankan.registry import open_registry
 from seed import add_preview
 
 AGENT_FILES = (".claude/CLAUDE.md", ".codex/AGENTS.md")
-START, END = "<!-- preview:start -->", "<!-- preview:end -->"
+START, END = "<!-- kankan:start -->", "<!-- kankan:end -->"
 
 
 @pytest.fixture
@@ -42,16 +42,16 @@ def names(folder: Path) -> list[str]:
 
 def test_install_makes_a_command_that_works_without_the_checkout(home: Path) -> None:
     install.install(home)
-    launcher = home / ".local/bin/preview"
+    launcher = home / ".local/bin/kankan"
     result = subprocess.run([launcher, "--version"], capture_output=True, text=True, cwd=home)
-    assert (result.returncode, result.stdout[:8]) == (0, "preview "), result.stderr
-    assert str(home / ".local/share/preview/app") in launcher.read_text()
+    assert (result.returncode, result.stdout[:7]) == (0, "kankan "), result.stderr
+    assert str(home / ".local/share/kankan/app") in launcher.read_text()
     assert str(build.ROOT) not in launcher.read_text()
     assert not [path for path in home.rglob("*") if path.is_symlink()]
     # Nothing of the staging is left.
-    assert names(home / ".local/share") == ["preview"]
-    assert names(home / ".local/share/preview") == ["app"]
-    assert names(home / ".local/bin") == ["preview"]
+    assert names(home / ".local/share") == ["kankan"]
+    assert names(home / ".local/share/kankan") == ["app"]
+    assert names(home / ".local/bin") == ["kankan"]
 
 
 @pytest.mark.parametrize("name", AGENT_FILES)
@@ -65,9 +65,9 @@ def test_other_text_stays_byte_for_byte(home: Path, name: str, text: bytes) -> N
     installed = path.read_bytes()
     assert installed.startswith(text)
     assert installed.count(START.encode()) == installed.count(END.encode()) == 1
-    assert b"preview start" in installed
+    assert b"kankan start" in installed
     assert path.stat().st_mode & 0o777 == 0o600
-    backup = path.with_name(f"{path.name}.before-preview")
+    backup = path.with_name(f"{path.name}.before-kankan")
     assert backup.read_bytes() == text
     assert backup.stat().st_mode & 0o777 == 0o600
     install.uninstall(home)
@@ -82,8 +82,8 @@ def test_installing_again_replaces_the_copy_and_only_the_section(home: Path) -> 
     assert files(home) == first
 
     # An older version: another copy, another launcher, another section, and text added since.
-    stale = write(home / ".local/share/preview/app/kankan/removed.py", b"")
-    launcher = home / ".local/bin/preview"
+    stale = write(home / ".local/share/kankan/app/kankan/removed.py", b"")
+    launcher = home / ".local/bin/kankan"
     launcher.write_text(launcher.read_text() + "# older\n")
     path.write_bytes(f"Edited.\n\n{START}\nold section\n{END}\nAfter.\n".encode())
     install.install(home)
@@ -93,7 +93,7 @@ def test_installing_again_replaces_the_copy_and_only_the_section(home: Path) -> 
     assert text.startswith(f"Edited.\n\n{START}\n")
     assert text.endswith(f"{END}\nAfter.\n")
     assert "old section" not in text
-    assert "preview start" in text
+    assert "kankan start" in text
 
 
 def test_the_backup_is_of_the_file_before_the_first_change(home: Path) -> None:
@@ -102,13 +102,13 @@ def test_the_backup_is_of_the_file_before_the_first_change(home: Path) -> None:
     install.uninstall(home)
     path.write_bytes(b"Later.\n")
     install.install(home)
-    assert path.with_name("CLAUDE.md.before-preview").read_bytes() == b"Before.\n"
+    assert path.with_name("CLAUDE.md.before-kankan").read_bytes() == b"Before.\n"
 
 
 def test_a_file_the_installer_made_gets_no_backup(home: Path) -> None:
     path = home / AGENT_FILES[0]
     install.install(home)
-    path.write_text(path.read_text().replace("preview start", "an older text"))
+    path.write_text(path.read_text().replace("kankan start", "an older text"))
     install.install(home)
     assert names(path.parent) == ["CLAUDE.md"]
 
@@ -116,19 +116,19 @@ def test_a_file_the_installer_made_gets_no_backup(home: Path) -> None:
 def test_uninstall_removes_everything_but_backups_and_state(home: Path) -> None:
     write(home / AGENT_FILES[0], b"Mine.\n")
     install.install(home)
-    with open_registry(home / ".local/state/preview") as registry:
+    with open_registry(home / ".local/state/kankan") as registry:
         add_preview(registry)  # stopped, so nothing is in the way
     lines = install.uninstall(home)
-    assert str(home / ".local/state/preview") in "\n".join(lines)
+    assert str(home / ".local/state/kankan") in "\n".join(lines)
     left = files(home)
     assert left.keys() == {
         ".claude/CLAUDE.md",
-        ".claude/CLAUDE.md.before-preview",
-        ".local/state/preview/registry.sqlite3",
+        ".claude/CLAUDE.md.before-kankan",
+        ".local/state/kankan/registry.sqlite3",
     }
     assert left[".claude/CLAUDE.md"] == b"Mine.\n"
-    assert not (home / ".local/share/preview").exists()
-    assert install.uninstall(home)[0] == "preview is not installed."
+    assert not (home / ".local/share/kankan").exists()
+    assert install.uninstall(home)[0] == "kankan is not installed."
     assert files(home) == left  # also a file that has no section
 
 
@@ -153,12 +153,12 @@ def test_uninstall_refuses_while_a_preview_is_not_stopped(
 ) -> None:
     install.install(home)
     # The development registry is not the one that counts.
-    monkeypatch.setenv("PREVIEW_STATE_DIR", str(tmp_path / "development"))
-    with open_registry(home / ".local/state/preview") as registry:
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(tmp_path / "development"))
+    with open_registry(home / ".local/state/kankan") as registry:
         add_preview(registry)
         add_preview(registry, id="cart-3f2a", worktree="/sample/cart", port=3101, state=state)
     before = files(home)
-    with pytest.raises(PreviewError, match="preview stop cart-3f2a") as refusal:
+    with pytest.raises(PreviewError, match="kankan stop cart-3f2a") as refusal:
         install.uninstall(home)
     assert "shop-main-1a2b" not in str(refusal.value)
     assert files(home) == before
@@ -177,7 +177,7 @@ def test_damaged_markers_change_nothing(home: Path, text: str) -> None:
     install.install(home)
     # The second file, so that the first would already have been changed.
     write(home / AGENT_FILES[1], text.encode())
-    launcher = home / ".local/bin/preview"
+    launcher = home / ".local/bin/kankan"
     launcher.write_text(launcher.read_text() + "# older\n")
     before = files(home)
     for action in (install.install, install.uninstall):
@@ -214,7 +214,7 @@ def test_text_added_while_the_installer_runs_is_kept(
 
 def test_a_linked_copy_folder_is_left_alone(home: Path) -> None:
     install.install(home)
-    copy = home / ".local/share/preview"
+    copy = home / ".local/share/kankan"
     copy.rename(home / "elsewhere")
     copy.symlink_to(home / "elsewhere")
     for action in (install.install, install.uninstall):
@@ -224,7 +224,7 @@ def test_a_linked_copy_folder_is_left_alone(home: Path) -> None:
     assert (home / "elsewhere/app/kankan/cli.py").is_file()
 
 
-@pytest.mark.parametrize("name", [".local/bin/preview", ".local/share/preview/notes.txt"])
+@pytest.mark.parametrize("name", [".local/bin/kankan", ".local/share/kankan/notes.txt"])
 def test_someone_elses_files_in_the_same_place_are_left_alone(home: Path, name: str) -> None:
     write(home / name, b"\xff not ours")
     before = files(home)
@@ -235,9 +235,9 @@ def test_someone_elses_files_in_the_same_place_are_left_alone(home: Path, name: 
 
 
 def test_a_broken_link_in_the_launchers_place_is_left_alone(home: Path) -> None:
-    link = home / ".local/bin/preview"
+    link = home / ".local/bin/kankan"
     link.parent.mkdir(parents=True)
-    link.symlink_to("/missing/preview")
+    link.symlink_to("/missing/kankan")
     with pytest.raises(PreviewError, match="not made by this installer"):
         install.install(home)
     assert link.is_symlink()
@@ -258,16 +258,16 @@ def test_a_linked_agent_file_stays_a_link(home: Path) -> None:
 
 def test_install_goes_on_after_one_that_was_cut_off(home: Path) -> None:
     install.install(home)
-    for name in (".preview-new", ".preview-old"):
+    for name in (".kankan-new", ".kankan-old"):
         write(home / ".local/share" / name / "app/half.py", b"")
     install.install(home)
-    assert names(home / ".local/share") == ["preview"]
+    assert names(home / ".local/share") == ["kankan"]
     assert not list(home.rglob("half.py"))
 
 
 def test_uninstall_also_removes_what_a_cut_off_install_left(home: Path) -> None:
     install.install(home)
-    for name in (".preview-new", ".preview-old"):
+    for name in (".kankan-new", ".kankan-old"):
         write(home / ".local/share" / name / "app/half.py", b"")
     install.uninstall(home)
     assert names(home / ".local/share") == []
@@ -315,7 +315,7 @@ def test_failures_are_messages(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("HOME", str(home))
-    launcher = write(home / ".local/bin/preview", b"mine")
+    launcher = write(home / ".local/bin/kankan", b"mine")
     assert install.main([]) == 1
     assert capsys.readouterr().err.startswith("install: ")
     launcher.unlink()
@@ -337,7 +337,7 @@ def test_failures_are_messages(
 def test_the_section_tells_agents_what_they_need() -> None:
     text = install.INSTRUCTIONS.read_text()
     for needed in (
-        *("preview start", "preview stop", "preview logs", "preview restart", "{port}"),
+        *("kankan start", "kankan stop", "kankan logs", "kankan restart", "{port}"),
         # Without a host, Vite and Next.js listen where `start` refuses them. A restart keeps the
         # command and folder of the first start.
         *("--host {host} --port {port}", "--hostname {host}", "`command` or `dir`"),
@@ -345,4 +345,4 @@ def test_the_section_tells_agents_what_they_need() -> None:
     ):
         assert needed in text
     # Otherwise the installer would take its own section for a damaged one.
-    assert "<!-- preview:" not in text
+    assert "<!-- kankan:" not in text

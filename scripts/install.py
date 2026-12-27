@@ -1,4 +1,4 @@
-"""Install `preview` for this account, or remove it again. Run by install.sh.
+"""Install `kankan` for this account, or remove it again. Run by install.sh.
 
 Places and markers are checked before anything changes, and files that the installer didn't make, or
 text outside its markers, are never touched.
@@ -20,8 +20,8 @@ from kankan.registry import FILE_NAME, open_registry
 
 INSTRUCTIONS = ROOT / "scripts" / "agent-instructions.md"
 AGENT_FILES = (".claude/CLAUDE.md", ".codex/AGENTS.md")
-START = b"<!-- preview:start -->"
-END = b"<!-- preview:end -->"
+START = b"<!-- kankan:start -->"
+END = b"<!-- kankan:end -->"
 UNFINISHED = "It may be half done. Run it again to finish: that is safe."
 
 
@@ -30,7 +30,7 @@ def install(home: Path) -> list[str]:
     copy, launcher = _places(home)
     section = START + b"\n" + INSTRUCTIONS.read_bytes().strip() + b"\n" + END
     agent_files = _agent_files(home)
-    staged = copy.with_name(".preview-new")
+    staged = copy.with_name(".kankan-new")
     copy.parent.mkdir(parents=True, exist_ok=True)
     # The launcher that build makes leads to the staged copy. Ours leads to the final place.
     script = build(staged).read_text()
@@ -41,7 +41,7 @@ def install(home: Path) -> list[str]:
     launcher.parent.mkdir(parents=True, exist_ok=True)
     _write(launcher, script.encode(), 0o755)
 
-    lines = [f"Installed preview: {launcher}"]
+    lines = [f"Installed kankan: {launcher}"]
     for path in agent_files:
         # Read again only now: someone may have edited it since the check.
         content = _with_section(path, section)
@@ -80,9 +80,9 @@ def uninstall(home: Path) -> list[str]:
     if copy.exists():
         lines.append(f"Removed {copy}")
     _remove_copy(copy)
-    shutil.rmtree(copy.with_name(".preview-new"), ignore_errors=True)
+    shutil.rmtree(copy.with_name(".kankan-new"), ignore_errors=True)
     if not lines:
-        lines.append("preview is not installed.")
+        lines.append("kankan is not installed.")
     if state.exists():
         lines.append(f"Its registry and logs are still in {state}. Delete them if you like.")
     return lines
@@ -90,8 +90,8 @@ def uninstall(home: Path) -> list[str]:
 
 def _places(home: Path) -> tuple[Path, Path]:
     """Where the copy and the launcher go. Fails if something else is there."""
-    copy = home / ".local" / "share" / "preview"
-    launcher = home / ".local" / "bin" / "preview"
+    copy = home / ".local" / "share" / "kankan"
+    launcher = home / ".local" / "bin" / "kankan"
     ours = f" -I {shlex.quote(str(copy / 'app'))} ".encode()
     for path, is_ours in (
         (copy, not copy.is_symlink() and (copy / "app" / "kankan" / "cli.py").is_file()),
@@ -107,7 +107,7 @@ def _places(home: Path) -> tuple[Path, Path]:
 
 def _remove_copy(copy: Path) -> None:
     """Remove the installed copy, and what a cut-off run left of an earlier one."""
-    old = copy.with_name(".preview-old")
+    old = copy.with_name(".kankan-old")
     if old.exists():
         shutil.rmtree(old)
     if copy.exists():
@@ -117,7 +117,7 @@ def _remove_copy(copy: Path) -> None:
 
 
 def _require_all_stopped(state: Path) -> None:
-    """Fail if a preview still has a server, or a Serve entry that only `preview` would remove."""
+    """Fail if a preview still has a server, or a Serve entry that only `kankan` would remove."""
     if not (state / FILE_NAME).exists():
         return  # opening it would create it
     with open_registry(state) as registry:
@@ -128,7 +128,7 @@ def _require_all_stopped(state: Path) -> None:
                 [
                     "These previews are running, or left something behind. Nothing was changed. "
                     "Stop them first:",
-                    *(f"  preview stop {preview.id}" for preview in active),
+                    *(f"  kankan stop {preview.id}" for preview in active),
                 ]
             )
         )
@@ -146,7 +146,7 @@ def _agent_files(home: Path) -> list[Path]:
 
 
 def _backup(path: Path) -> Path:
-    return path.with_name(f"{path.name}.before-preview")
+    return path.with_name(f"{path.name}.before-kankan")
 
 
 def _section(path: Path) -> tuple[bytes, bytes] | None:
@@ -206,7 +206,7 @@ def _write(path: Path, content: bytes, mode: int) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="install.sh", description="Install preview.")
+    parser = argparse.ArgumentParser(prog="install.sh", description="Install KanKan.")
     parser.add_argument("--uninstall", action="store_true", help="remove it again")
     action = uninstall if parser.parse_args(argv).uninstall else install
     try:

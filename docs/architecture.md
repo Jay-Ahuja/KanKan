@@ -15,15 +15,15 @@ Example: Next.js (App Router) + TypeScript + Tailwind + shadcn/ui, Postgres via 
 
 ## Structure
 
-- `src/preview/`: the CLI. `cli.py` parses arguments and prints; `previews.py` starts, finds, restarts and stops previews, using `git.py` (current worktree), `settings.py` (`preview.toml`, env files, masking their values), `frameworks.py` (which command, and what must be installed first), `ports.py` (free port), `processes.py` (launch, proof of identity, who listens, signals: the only place that signals recorded processes) and `tailscale.py` (every `tailscale` call), and works out their status; `logs.py` reads, follows, rotates and trims logs; `cleanup.py` removes orphaned previews, leftovers and logs of no preview; `locks.py` makes commands wait for each other; `config.py` reads the machine settings (the cap); `registry.py` owns the SQLite file and its migrations; `paths.py` finds the state folder; `PreviewError` in `errors.py` is any failure shown to the user.
+- `src/kankan/`: the CLI. `cli.py` parses arguments and prints; `previews.py` starts, finds, restarts and stops previews, using `git.py` (current worktree), `settings.py` (`kankan.toml`, env files, masking their values), `frameworks.py` (which command, and what must be installed first), `ports.py` (free port), `processes.py` (launch, proof of identity, who listens, signals: the only place that signals recorded processes) and `tailscale.py` (every `tailscale` call), and works out their status; `logs.py` reads, follows, rotates and trims logs; `cleanup.py` removes orphaned previews, leftovers and logs of no preview; `locks.py` makes commands wait for each other; `config.py` reads the machine settings (the cap); `registry.py` owns the SQLite file and its migrations; `paths.py` finds the state folder; `PreviewError` in `errors.py` is any failure shown to the user.
 - `install.sh` checks the Python version and runs `scripts/install.py`, which installs, upgrades and uninstalls. It first checks everything, then has `build.py` make a copy next to the installed one and swaps them. `scripts/agent-instructions.md` is the text it puts between the markers in the agent files.
 - `scripts/`: `build.py` makes the runnable copy in `dist/`, and for the installer; `seed.py` adds sample previews and holds `add_preview`, which tests use.
-- `tests/unit/`: in-process tests. `tests/e2e/`: runs `dist/bin/preview`. `tests/live/`: real Tailscale, only with `make live`.
+- `tests/unit/`: in-process tests. `tests/e2e/`: runs `dist/bin/kankan`. `tests/live/`: real Tailscale, only with `make live`.
 - `tests/fixtures/`: `tailscale.py`, the stand-in `tailscale`, which answers only commands whose real output has been read; `vite.py`, a stand-in dev server for Vite, Next.js and custom commands; `projects.py`, temporary repositories and worktrees.
 
 ## Data flow
 
-`dist/bin/preview` → `cli.main` → one command → `open_registry(state_dir())`, which creates or upgrades the file → text on stdout. A `PreviewError` becomes a message on stderr and exit code 1. Nothing of `preview` keeps running between commands.
+`dist/bin/kankan` → `cli.main` → one command → `open_registry(state_dir())`, which creates or upgrades the file → text on stdout. A `PreviewError` becomes a message on stderr and exit code 1. Nothing of `kankan` keeps running between commands.
 
 Three things keep commands that run at the same moment apart, always taken in this order:
 
@@ -35,7 +35,7 @@ macOS drops a lock when its command ends, even when it is killed. So a record th
 
 Statuses are worked out when read (`look` in `previews.py`), from one `ps` and a few runs of `git` per worktree. `cleanup` picks its candidates from that, then takes each one's lock and looks again before it acts. Logs of no preview are deleted inside a registry transaction, because a start records its preview before it creates the log.
 
-Before anything is stopped or reserved, `start` and `restart` make a plan (`_plan` in `previews.py`): `preview.toml`, the app folder, the variables, the command and whether its program and dependencies are there. `restart` takes the command and folder from the registry and reads the rest again.
+Before anything is stopped or reserved, `start` and `restart` make a plan (`_plan` in `previews.py`): `kankan.toml`, the app folder, the variables, the command and whether its program and dependencies are there. `restart` takes the command and folder from the registry and reads the rest again.
 
 `start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers, `lsof` shows that its process group listens on that port and on loopback addresses only, and the Serve entry exists. If anything still uses the port after a failed start was undone, that is another program, and up to three more ports are tried; unless it started after our launch and works in the worktree or in `/`, because then it is probably our own server gone to the background, which is only reported. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder; each start first renames the last one to `<id>.previous.log`. A new server always gets a new file, and trimming shortens the same file: that is how `logs -f` tells them apart. These signals wait while a server is being ended, so a second one can't cut off the undo. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
 
@@ -43,7 +43,7 @@ Before anything is stopped or reserved, `start` and `restart` make a plan (`_pla
 
 Framework or library behaviour that surprised us. Read before UI or framework work. One line each, with the fix.
 
-- `python -m preview` imports modules from the current folder first, so a worktree containing `sqlite3.py` would break or hijack the command. The launcher runs Python with `-I` on the copied folder, and the installer uses that same launcher.
+- `python -m kankan` imports modules from the current folder first, so a worktree containing `sqlite3.py` would break or hijack the command. The launcher runs Python with `-I` on the copied folder, and the installer uses that same launcher.
 - `.venv/bin/python` disappears with the checkout. `build.py` resolves it to the real interpreter before writing the launcher.
 - Python reuses cached bytecode when a file's size and modified second are unchanged, so two quick same-length edits can run the older one. Set `PYTHONDONTWRITEBYTECODE=1` when breaking code on purpose.
 - Ruff also formats code blocks in Markdown. `pyproject.toml` excludes `*.md`.
@@ -65,6 +65,7 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - `git rev-parse` ends with 128 for a folder that is no worktree and for a config it can't read. Only the message tells them apart, so `git.py` sets `LC_ALL=C`.
 - `lsof` still gives the old path of a working folder that was deleted, so children of an orphaned preview can be proven ours.
 - Run `make test`, `make e2e` and `make live` one after the other. All use ports from 3000, and one that is taken for a moment ended react-scripts in a live test: it gave up with exit code 0, and by the time `start` looked, the port was free again, so no other port was tried. `make e2e` and `make live` also both replace `dist/`.
+- A shell script starts background jobs (`&`) with Ctrl-C ignored, and tests inherit that: those that send it then fail. Start test groups side by side from Python instead.
 - Python's stdout follows the locale, and without one it can refuse arrows and the like, which dev servers print. `logs` writes UTF-8 bytes itself.
 
 ## Assumptions
@@ -81,13 +82,13 @@ True today, will break later. /callista:handoff raises these when the next step 
 - The check for a command's program doesn't look at its `#!` line. A script whose interpreter is gone passes, so `restart` stops the server and then fails. Breaks at: a moved or rebuilt `.venv`.
 - Another agent's server in a worktree inside this one counts as ours when it takes the port during a start: that start then fails and names its PID, without signalling it. Breaks at: worktrees nested in a main checkout that runs a preview itself.
 - The Next.js origin check runs only when the app folder's own package.json lists `next`. Breaks at: a custom command started from the top of a monorepo, which gets no warning.
-- A framework's own files can still load variables: Next.js, Vite and Create React App read `.env` files in the worktree by themselves. `preview` neither sees nor masks those values.
-- The Serve lock only covers `preview` commands. Someone else running `tailscale serve` in the moment between our check and our change isn't seen. Untested.
+- A framework's own files can still load variables: Next.js, Vite and Create React App read `.env` files in the worktree by themselves. `kankan` neither sees nor masks those values.
+- The Serve lock only covers `kankan` commands. Someone else running `tailscale serve` in the moment between our check and our change isn't seen. Untested.
 - A start killed with KILL between recording the port and recording the PID leaves a `starting` record without a process. It counts towards the cap until that worktree's next `start`, `restart` or `stop`. Its server, if already launched, is unknown to the registry.
 - That such a record says `starting` until then, also after a reboot. `cleanup` clears it too; one whose server was recorded and still runs is left to `stop`.
 - The start time of the oldest process is that of the last boot. Breaks at: a clock set far ahead after a crash, which makes `list` say stopped instead of crashed, and `stop` and `cleanup` miss children left behind.
 - A worktree on a drive that isn't connected counts as orphaned, so `cleanup` removes its preview and logs. Breaks at: worktrees on external drives.
-- `logs` masks what the env files hold now. A value that was changed since the server started, or an env file no longer named in `preview.toml`, isn't recognised in older lines. Breaks at: a replaced key that a log still shows.
+- `logs` masks what the env files hold now. A value that was changed since the server started, or an env file no longer named in `kankan.toml`, isn't recognised in older lines. Breaks at: a replaced key that a log still shows.
 - `logs -f` reads the env files again only when a new server starts its log. A server that reloads a changed env file by itself can print the new value unmasked. Breaks at: editing an env file while someone follows the log.
 - A secret is recognised only when all of it is there. `logs` prints an unfinished last line as it is, so one that a server is just writing, or was killed in, can show the start of a secret. The same goes for a line of more than 10 MB that was trimmed.
 - A worktree that replaced a deleted one at the same path is noticed only while the old server runs, and by its folder being created in a later second than the server's start. Breaks at: a new worktree made in an older folder that was moved or emptied, or a clock set back; `start` then takes the old server for its own.
@@ -95,7 +96,7 @@ True today, will break later. /callista:handoff raises these when the next step 
 - The clock is right when the Mac starts. One that is behind makes a rebooted preview look crashed, and leaves only the checks of decision 24 to recognise a reused group.
 - `cleanup`, also with `--dry-run`, waits for a `start` in progress on a preview that it wants to clean: up to its `ready_timeout` for each port. Breaks at: agents with short time limits.
 - At the cap, `start` runs Git inside a registry transaction to say what is orphaned, but only when the last place was taken during that start. Breaks at: Git hanging, which would then hold up other commands.
-- Only `start` and `cleanup` keep logs within their limit, because nothing of `preview` runs in between. A server that writes a lot can exceed it until then. Trimming loses what the server writes between the last copy and the cut. Breaks at: a server that fills the disk.
+- Only `start` and `cleanup` keep logs within their limit, because nothing of `kankan` runs in between. A server that writes a lot can exceed it until then. Trimming loses what the server writes between the last copy and the cut. Breaks at: a server that fills the disk.
 - macOS doesn't give a PID to a new process while a group with that number still has members. From knowledge of its source, not tested. `processes.py` relies on it to send KILL to the same group as TERM.
 - This Mac's Tailscale name doesn't change while a preview has a Serve entry. `is_ours` accepts any name, but `serve ... off` probably acts on the current one, so `stop` could keep failing. Untested. Breaks at: renaming the Mac or the tailnet.
 - Entries of a `tailscale serve` running in the foreground are probably stored outside the top-level `TCP` and `Web`, so only the port check on the Tailscale address would notice them. Untested.
@@ -103,11 +104,11 @@ True today, will break later. /callista:handoff raises these when the next step 
 - The tailnet's access rules admit only people the user trusts. Breaks at: sharing the tailnet or this machine.
 - `/usr/local/bin/python3` stays at 3.11 or newer. Breaks at: a Python change or removal.
 - The installed launcher names the real interpreter that `python3` led to, such as `.../Versions/3.13/bin/python3.13`. Breaks at: removing that Python, or a Homebrew one, whose folder changes with every update. Running the installer again repairs it.
-- The installer uses `~/.claude`, `~/.codex` and the default state folder. Breaks at: setting `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, whose agents then don't get the section, or `PREVIEW_STATE_DIR` for good, whose running previews `--uninstall` doesn't see.
+- The installer uses `~/.claude`, `~/.codex` and the default state folder. Breaks at: setting `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, whose agents then don't get the section, or `KANKAN_STATE_DIR` for good, whose running previews `--uninstall` doesn't see.
 - An installed launcher is recognised by its `-I <path>` text. Breaks at: changing the launcher in `build.py`: the installer would then refuse to upgrade older ones.
-- One installer runs at a time. Two share the folder `.preview-new`, so one can fail; running it again repairs that.
-- A `start` that begins while `--uninstall` is checking the registry isn't seen, and its server and Serve entry then stay. Installing again and `preview stop` ends it. Breaks at: uninstalling while agents work.
-- Agents can run `preview` outside their sandbox. Unverified for Codex; the user checks it by hand after installing (spec decision 30).
+- One installer runs at a time. Two share the folder `.kankan-new`, so one can fail; running it again repairs that.
+- A `start` that begins while `--uninstall` is checking the registry isn't seen, and its server and Serve entry then stay. Installing again and `kankan stop` ends it. Breaks at: uninstalling while agents work.
+- Agents can run `kankan` outside their sandbox. Unverified for Codex; the user checks it by hand after installing (spec decision 30).
 
 ## Decisions
 
@@ -119,4 +120,5 @@ One line each: date, decision, why. Only decisions worth remembering.
 - 2026-12-26: Locks are `flock` files, not registry rows: macOS releases them however a command ends, so no stale lock needs cleaning up.
 - 2026-12-26: Whether Next.js allows the preview's origin is asked of the running server, not read from next.config: that file is a program, and older versions don't check at all.
 - 2026-12-26: Live sample apps are installed with the command that `start` prints, so the install commands for npm and pip are proven too.
+- 2026-12-27: Renamed from `preview` to KanKan, command `kankan`, before the first install, so nothing recognises or moves files of the old name. What it manages is still called a preview (spec decision 74).
 - 2026-12-26: Sample previews are all stopped. A running one would record a PID that isn't ours.

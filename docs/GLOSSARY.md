@@ -4,6 +4,7 @@ One meaning per term. Code, UI copy, tests and docs all use these words. The gri
 
 | Term | Means | Not to be confused with / avoid |
 | ---- | ----- | ------------------------------- |
+| KanKan | This tool. Its command, and its files and folders, are `kankan` | Not a preview, which is one server it manages |
 | preview | One dev server managed by the CLI for one worktree, with its port and URL | Avoid "deployment", "instance" |
 | worktree | A Git working folder, including the main checkout | Not the repository |
 | main checkout | The repository's original working folder | Avoid "root repo" |
@@ -14,8 +15,8 @@ One meaning per term. Code, UI copy, tests and docs all use these words. The gri
 | leftovers | What a crashed, rebooted or cut-off preview leaves: its Serve entry and child processes | Not an orphaned preview |
 | previous log | The log of the server before the current one | Not the current log, which `logs` shows |
 | app folder | The folder inside a worktree that the server runs in: its top, unless `dir` says otherwise | Not the worktree |
-| custom command | A start command from `--` or `preview.toml`, instead of a detected one | Avoid "script" |
-| settings | What `preview.toml` holds for one project | Not the machine settings in `~/.config/preview/config.toml` |
+| custom command | A start command from `--` or `kankan.toml`, instead of a detected one | Avoid "script" |
+| settings | What `kankan.toml` holds for one project | Not the machine settings in `~/.config/kankan/config.toml` |
 | env file | A file of `NAME=value` lines named in `env_files`; its values are secrets | Not `env`, whose values are committed |
 | agent file | `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`: the user's instructions for all agents, with a marked section of ours | Not this project's own AGENTS.md |
 | cap | The most previews allowed to run at once | Avoid "quota" |

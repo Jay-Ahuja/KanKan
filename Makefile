@@ -1,8 +1,8 @@
 # Every command this project needs. `make check` is the one to run before calling work done.
 PYTHON ?= python3
 BIN := .venv/bin
-# Development state. Never the real registry in ~/.local/state/preview.
-STATE ?= $(CURDIR)/.preview-dev
+# Development state. Never the real registry in ~/.local/state/kankan.
+STATE ?= $(CURDIR)/.kankan-dev
 ARGS ?= --help
 
 .PHONY: install check test e2e live seed run lint format format-check typecheck build
@@ -29,7 +29,7 @@ seed:
 	PYTHONPATH=src $(BIN)/python scripts/seed.py "$(STATE)"
 
 run:
-	PREVIEW_STATE_DIR="$(STATE)" PYTHONPATH=src $(BIN)/python -m kankan $(ARGS)
+	KANKAN_STATE_DIR="$(STATE)" PYTHONPATH=src $(BIN)/python -m kankan $(ARGS)
 
 lint:
 	$(BIN)/ruff check .

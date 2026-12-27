@@ -1,6 +1,6 @@
-"""The few `tailscale` commands preview uses.
+"""The few `tailscale` commands kankan uses.
 
-Never `funnel`, never `serve reset`, and only single `--https=<port>` entries on preview's ports.
+Never `funnel`, never `serve reset`, and only single `--https=<port>` entries on kankan's ports.
 """
 
 import json
@@ -51,7 +51,7 @@ class ServeConfig:
         return {int(port) for port in self.raw.get("TCP") or {}}
 
     def is_ours(self, port: int) -> bool:
-        """Whether the port's Serve entry is exactly the one preview adds, and private."""
+        """Whether the port's Serve entry is exactly the one kankan adds, and private."""
         sites = {
             name: site
             for name, site in (self.raw.get("Web") or {}).items()
@@ -74,7 +74,7 @@ def add_entry(port: int) -> None:
     if port in serve_config().ports():
         raise PreviewError(
             f"In the meantime someone else added a Serve entry on port {port}. "
-            "Run `preview start` again to use another port."
+            "Run `kankan start` again to use another port."
         )
     _run("serve", "--bg", f"--https={port}", _target(port))
 

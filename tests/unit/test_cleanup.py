@@ -28,7 +28,7 @@ NO_SUCH_PID = 999_999  # macOS stops at 99998
 
 @pytest.fixture(autouse=True)
 def use_state(state: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PREVIEW_STATE_DIR", str(state))
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
 
 
 def serve(config: Path) -> Any:
@@ -136,7 +136,7 @@ def test_one_problem_does_not_keep_other_previews_from_being_cleaned(
             assert main(command) == 1
             output = capsys.readouterr()
             assert "shop-main-1a2b, which had crashed." in output.out
-            assert f"preview: {started.id}: The main process is gone" in output.err
+            assert f"kankan: {started.id}: The main process is gone" in output.err
             assert f"left alone: {child}" in output.err
             assert running(worktree, "child.pid")
     assert started in rows(state)
@@ -266,7 +266,7 @@ def test_an_interrupted_cleanup_still_says_what_it_did(
     assert main(["cleanup"]) == 130
     output = capsys.readouterr()
     assert output.out == f"Cleared what was left of {preview.id}, which had crashed.\n"
-    assert output.err == "preview: Interrupted.\n"
+    assert output.err == "kankan: Interrupted.\n"
 
 
 @pytest.mark.usefixtures("tailscale_config", "servers")

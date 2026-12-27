@@ -164,9 +164,9 @@ def _unclear(worktree: Path, reason: str) -> PreviewError:
     return PreviewError(
         f"Can't tell how to start this project. {reason}\n"
         "Give the command that starts it, with {port} where the port belongs:\n"
-        "  preview start -- <command>\n"
+        "  kankan start -- <command>\n"
         f"or set `command` in {worktree / FILE_NAME}. If the app is in another folder, set `dir` "
-        "there or use `preview start --dir <folder>`."
+        "there or use `kankan start --dir <folder>`."
     )
 
 

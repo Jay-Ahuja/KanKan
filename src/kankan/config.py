@@ -1,4 +1,4 @@
-"""This Mac's settings, in ~/.config/preview/config.toml. The file is optional."""
+"""This Mac's settings, in ~/.config/kankan/config.toml. The file is optional."""
 
 import tomllib
 from pathlib import Path
@@ -9,7 +9,7 @@ MAX_RUNNING = 6
 
 
 def path() -> Path:
-    return Path.home() / ".config" / "preview" / "config.toml"
+    return Path.home() / ".config" / "kankan" / "config.toml"
 
 
 def max_running() -> int:

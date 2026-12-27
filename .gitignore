@@ -28,4 +28,4 @@ prototypes/
 # Python tools, and the development registry (make seed, make run)
 .mypy_cache/
 .ruff_cache/
-.preview-dev/
+.kankan-dev/

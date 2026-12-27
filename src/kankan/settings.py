@@ -1,4 +1,4 @@
-"""A project's settings: preview.toml at the top of its worktree, and the env files it names.
+"""A project's settings: kankan.toml at the top of its worktree, and the env files it names.
 
 Values from env files are secrets. They go to the server and nowhere else, so no message here
 repeats any part of an env file.
@@ -15,7 +15,7 @@ from typing import Any
 
 from kankan.errors import PreviewError
 
-FILE_NAME = "preview.toml"
+FILE_NAME = "kankan.toml"
 MAX_READY_TIMEOUT = 3600
 
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
@@ -37,7 +37,7 @@ ESCAPES = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\", "$": "$"}
 
 @dataclass(frozen=True)
 class Settings:
-    """What preview.toml can hold. Field names are the setting names."""
+    """What kankan.toml can hold. Field names are the setting names."""
 
     command: str | None = None
     dir: str = "."
@@ -56,7 +56,7 @@ class Environment:
 
 
 def load(worktree: Path) -> Settings:
-    """Read preview.toml. The file and everything in it are optional."""
+    """Read kankan.toml. The file and everything in it are optional."""
     path = worktree / FILE_NAME
     try:
         values = tomllib.loads(path.read_text(encoding="utf-8"))

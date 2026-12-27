@@ -9,7 +9,7 @@ from kankan.errors import PreviewError
 @pytest.fixture
 def file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("HOME", str(tmp_path))
-    path = tmp_path / ".config" / "preview" / "config.toml"
+    path = tmp_path / ".config" / "kankan" / "config.toml"
     path.parent.mkdir(parents=True)
     return path
 
