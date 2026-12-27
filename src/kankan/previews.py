@@ -176,7 +176,7 @@ def restart(state_dir: Path, preview_id: str | None = None) -> Started:
 @dataclass(frozen=True)
 class Stopped:
     preview: Preview
-    was: str  # its status before
+    was: str  # its status before. "starting": cut off before a server was recorded
     warning: str | None = None
 
 
@@ -191,7 +191,8 @@ def stop(state_dir: Path, preview_id: str | None = None) -> Stopped | None:
             if preview.state == "stopped":
                 return Stopped(preview, "stopped")
             ended, warning = end(registry, preview)
-            return Stopped(preview, "running" if ended else "crashed", warning)
+            was = "running" if ended else "starting" if preview.pid is None else "crashed"
+            return Stopped(preview, was, warning)
 
 
 def find(state_dir: Path, preview_id: str | None = None) -> Preview | None:
@@ -562,6 +563,7 @@ def end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bo
     problems = []
     ended = False
     warning = None
+    unrecorded = _unrecorded_server(preview)
     identity = _identity(preview)
     try:
         ended = identity is not None and processes.end_group(identity, Path(preview.worktree))
@@ -578,14 +580,36 @@ def end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bo
     if problems:
         raise PreviewError("\n".join(problems))
     registry.save(replace(_as_stopped(preview), state=then))
-    return ended, warning
+    return ended, _joined(unrecorded, warning)
 
 
 def check_end(_registry: Registry, preview: Preview) -> tuple[bool, str | None]:
     """What `end` would return, or a reason why it would fail. Changes nothing."""
     identity = _identity(preview)
     left = identity is not None and processes.remains(identity, Path(preview.worktree))
-    return left, tailscale.foreign_entry(tailscale.serve_config(), preview.port)
+    foreign = tailscale.foreign_entry(tailscale.serve_config(), preview.port)
+    return left, _joined(_unrecorded_server(preview), foreign)
+
+
+def _joined(*warnings: str | None) -> str | None:
+    return " ".join(warning for warning in warnings if warning) or None
+
+
+def _unrecorded_server(preview: Preview) -> str | None:
+    """A warning about the server of a start that was killed before it could record its PID.
+
+    The last chance to say so: once the record is cleared, nothing leads to that server.
+    """
+    if preview.state != "starting" or preview.pid is not None:
+        return None
+    left = processes.left_listening(preview.port, preview.created_at, Path(preview.worktree))
+    if not left:
+        return None
+    return (
+        f"PID {', '.join(map(str, left))} listens on its port {preview.port}, and is probably the "
+        f"server of the start of {preview.id} that was cut off. That can't be proven, so it was "
+        "left alone. Check it, and end it yourself."
+    )
 
 
 def _as_stopped(preview: Preview) -> Preview:

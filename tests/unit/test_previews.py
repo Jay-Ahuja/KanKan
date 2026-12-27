@@ -4,6 +4,7 @@ import json
 import os
 import signal
 import subprocess
+import time
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
@@ -299,6 +300,85 @@ def test_a_server_that_could_not_be_recorded_is_ended_with_its_children(
             previews.start(state)
     assert not running(worktree)
     assert not running(worktree, "child.pid")
+    assert rows(state)[0].state == "stopped"
+
+
+@pytest.fixture
+def unrecorded(worktree: Path, state: Path, tailscale_config: Path) -> Iterator[int]:
+    """The PID of a server whose start was killed before it could record that PID."""
+
+    def kill_this_start(_pid: int) -> None:
+        while not (worktree / "server.pid").exists() or not (worktree / "server.pid").read_text():
+            pass
+        os.kill(os.getpid(), signal.SIGKILL)
+
+    start = os.fork()
+    if start == 0:
+        try:
+            processes.find = kill_this_start  # type: ignore[assignment]
+            previews.start(state)
+        finally:
+            os._exit(1)  # never go on as a second pytest
+    assert os.waitstatus_to_exitcode(os.waitpid(start, 0)[1]) == -signal.SIGKILL
+    [row] = rows(state)
+    assert (row.state, row.pid) == ("starting", None)
+    server = int((worktree / "server.pid").read_text())
+    try:
+        deadline = time.monotonic() + 10
+        while previews._answer(row.port, "/", 1) is None:
+            assert time.monotonic() < deadline
+        yield server
+    finally:
+        os.killpg(server, signal.SIGKILL)
+
+
+@pytest.mark.parametrize(
+    "command", [["stop"], ["cleanup", "--dry-run"], ["cleanup"], ["start"], ["restart"]]
+)
+def test_a_server_that_a_killed_start_left_unrecorded_is_named_but_not_signalled(
+    worktree: Path,
+    state: Path,
+    unrecorded: int,
+    servers: list[subprocess.Popen[bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
+    [before] = rows(state)
+    assert main(command) == 0
+    output = capsys.readouterr()
+    assert f"PID {unrecorded} listens on its port {before.port}" in output.err
+    assert "had already ended" not in output.out
+    if command == ["stop"]:
+        assert output.out == (
+            f"The start of {before.id} was cut off before a server was recorded, "
+            "so nothing was signalled.\n"
+        )
+    assert processes.find(unrecorded) is not None
+    [after] = rows(state)
+    if servers:  # a new one was started, on another port
+        assert after.state == "running"
+        assert after.port != before.port
+        previews.stop(state)
+    else:
+        assert after.state == ("starting" if "--dry-run" in command else "stopped")
+
+
+def test_stopping_a_cut_off_start_without_a_server_names_no_process(
+    worktree: Path,
+    state: Path,
+    tailscale_config: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
+    with open_registry(state) as registry:
+        add_preview(registry, worktree=str(worktree), state="starting")
+    assert main(["stop"]) == 0
+    output = capsys.readouterr()
+    assert "was cut off before a server was recorded" in output.out
+    assert output.err == ""
     assert rows(state)[0].state == "stopped"
 
 

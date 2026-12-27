@@ -165,6 +165,8 @@ def _stop(preview_id: str | None) -> int:
             "running": f"Stopped {stopped.preview.id}.",
             "stopped": f"{stopped.preview.id} is not running.",
             "crashed": f"{stopped.preview.id} had already ended, so nothing was signalled.",
+            "starting": f"The start of {stopped.preview.id} was cut off before a server was "
+            "recorded, so nothing was signalled.",
         }[stopped.was]
     )
     _print_warnings([stopped.warning] if stopped.warning else [])

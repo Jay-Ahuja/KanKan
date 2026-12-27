@@ -278,6 +278,7 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 72 | A worktree was deleted and another one made at its path, while its server still runs? | The old preview is orphaned (decision 60): `list` and `url` say so, `cleanup` removes it, and `start` ends the old server and launches one for the new worktree. Noticed by the folder being newer than the server. | agent (unattended) |
 | 73 | What does `url` suggest for a stopped or crashed preview? | `kankan restart <id>`, because it keeps a command or folder given on the command line. `start` still works, as decision 2 says, but picks the command anew. | agent (unattended) |
 | 74 | What is the tool called? | KanKan, from the Chinese 看看, chosen on 2026-12-27; it was `preview` until then. The command, `kankan.toml`, `KANKAN_STATE_DIR`, the markers and all folders have the new name. One managed server is still a preview. There is no `preview` alias and nothing is migrated, because it had never been installed. | user |
+| 75 | A start was killed after it launched its server and before it recorded the PID? | `stop`, `cleanup`, `start` and `restart` name the process that listens on the recorded port, by the rule of decision 54, and signal nothing, because it can't be proven ours (decision 17). `stop` says that the start was cut off, not that it had ended. | agent |
 
 ## Open questions
 
