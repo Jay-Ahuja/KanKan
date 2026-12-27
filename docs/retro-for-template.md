@@ -4,6 +4,8 @@ Fixes that every app built from the template would want. Each section is one ret
 
 ## 2026-12-27: KanKan, all five milestones, the rename and the first install
 
+Applied: https://github.com/Jay-Ahuja/callista/pull/28 (all but the reviewers' scratch folder in fix 5, which needs its own decision)
+
 Template version: 4.1.0, with `/build-spec` from the Unreleased part. A Python command-line tool, built unattended. Already fixed in the template, so not listed: the refused `chmod` that cost milestone 5 two tries, and the package that the spec didn't approve in milestone 3.
 
 ### 1. State that others change too, and work that stops halfway
