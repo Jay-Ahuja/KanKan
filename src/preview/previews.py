@@ -98,7 +98,10 @@ def _plan(
 def _require_program(app: App, folder: Path, search_path: str | None) -> None:
     """Fail if the command's program can't be found where the launch will look for it."""
     name = shlex.split(app.command)[0]
-    if shutil.which(str(folder / name) if "/" in name else name, path=search_path) is None:
+    # The launch looks from the app folder, `which` from the current one.
+    entries = os.get_exec_path({} if search_path is None else {"PATH": search_path})
+    path = os.pathsep.join(str(folder / entry) for entry in entries)
+    if shutil.which(str(folder / name) if "/" in name else name, path=path) is None:
         place = folder if "/" in name else "any folder of PATH"
         raise PreviewError(f"Can't run {name}: there is no such program in {place}.")
 

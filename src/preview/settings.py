@@ -198,7 +198,8 @@ def _value(found: re.Match[str]) -> str:
 
 def mask(text: str, secrets: Collection[str]) -> str:
     """Replace secret values, also a single line of one, and as JSON or Python would escape it."""
-    parts = {part for secret in secrets for part in (secret, *secret.splitlines())}
+    lines = {line for secret in secrets for line in (secret, *secret.splitlines())}
+    parts = lines | {line.strip() for line in lines}
     forms = {
         form
         for part in parts
@@ -210,8 +211,15 @@ def mask(text: str, secrets: Collection[str]) -> str:
             repr(part)[1:-1],
         )
     }
-    if not forms:
-        return text
-    # Longest first, or part of a longer value would stay.
-    longest_first = sorted(forms, key=len, reverse=True)
-    return re.sub("|".join(map(re.escape, longest_first)), "***", text)
+    # Find all of them before replacing any: they can overlap. The lookahead finds a form that
+    # overlaps itself, too.
+    spans = sorted(
+        found.span(1) for form in forms for found in re.finditer(f"(?=({re.escape(form)}))", text)
+    )
+    masked: list[str] = []
+    end = 0  # of what is already covered
+    for start, stop in spans:
+        if start > end or not masked:
+            masked += [text[end:start], "***"]
+        end = max(end, stop)
+    return "".join([*masked, text[end:]])

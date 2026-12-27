@@ -67,6 +67,9 @@ True today, will break later. /callista:handoff raises these when the next step 
 - A restarted server inherits the environment of the shell that ran `restart`, not that of the first start. Breaks at: agents with different environments.
 - Create React App was never run for real: react-scripts isn't an approved package for sample apps. Its command, HOST and PORT, and the hostname rule for `proxy` come from its source (react-scripts 5.0.1). Breaks at: the first Create React App project.
 - Masking knows whole env file values, whole lines of them, and their JSON and Python escapes. A server that prints another part, such as the password inside a database URL, shows it. Breaks at: the first such error message.
+- Values of any length are masked, so an env file with `DEBUG=1` turns every `1` in the printed log lines into `***`. The full log is named next to them. Breaks at: a failure where those lines matter.
+- The check for a command's program doesn't look at its `#!` line. A script whose interpreter is gone passes, so `restart` stops the server and then fails. Breaks at: a moved or rebuilt `.venv`.
+- Another agent's server in a worktree inside this one counts as ours when it takes the port during a start: that start then fails and names its PID, without signalling it. Breaks at: worktrees nested in a main checkout that runs a preview itself.
 - The Next.js origin check runs only when the app folder's own package.json lists `next`. Breaks at: a custom command started from the top of a monorepo, which gets no warning.
 - A framework's own files can still load variables: Next.js, Vite and Create React App read `.env` files in the worktree by themselves. `preview` neither sees nor masks those values.
 - The Serve lock only covers `preview` commands. Someone else running `tailscale serve` in the moment between our check and our change isn't seen. Untested.

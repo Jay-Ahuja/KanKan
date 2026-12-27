@@ -188,6 +188,23 @@ def test_a_restart_without_its_program_stops_nothing(
     previews.restart(state)
 
 
+def test_relative_folders_in_path_start_at_the_app_folder(worktree: Path, state: Path) -> None:
+    program = worktree / "web" / "tools" / "serve"
+    write_program(program, "vite.py")
+    configure(worktree, "env = { PATH = 'tools:/usr/bin:/bin' }\n")
+    command = ["serve", "dev", "--host", "{host}", "--port", "{port}"]
+    # Run from the top of the worktree, where there is no `tools`.
+    started = previews.start(state, command=command, app_dir="web").preview
+    assert running(worktree / "web")
+    # And the other way round: the caller's own `tools` doesn't count.
+    write_program(worktree / "tools" / "serve", "vite.py")
+    program.unlink()
+    with pytest.raises(PreviewError, match="Can't run serve"):
+        previews.restart(state)
+    assert running(worktree / "web")
+    assert rows(state) == [started]
+
+
 def test_the_command_line_comes_before_the_settings(worktree: Path, state: Path, run: Run) -> None:
     for name in ("web", "api"):
         (worktree / name).mkdir()

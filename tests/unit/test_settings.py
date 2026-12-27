@@ -221,6 +221,9 @@ def test_values_are_masked_in_text() -> None:
     assert settings.mask(text, secrets) == "db_*** x=***! url***end *** end"
     assert settings.mask(text, frozenset()) == text
     assert settings.mask(text, {""}) == text
+    # Overlapping ones leave nothing of either, and neither does one printed without its spaces.
+    assert settings.mask("-abcdefghij- xx", {"abc", "cdefghij", "x"}) == "-***- ***"
+    assert settings.mask("[trimmed]", {" trimmed "}) == "[***]"
 
 
 @pytest.mark.parametrize("write", [str, repr, json.dumps, lambda key: key.splitlines()[1]])
