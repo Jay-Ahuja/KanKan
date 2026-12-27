@@ -18,6 +18,8 @@ Review of the whole branch: a new worktree at a deleted one's path no longer get
 
 Renamed to KanKan on 2026-12-27, before the first install: the command, `kankan.toml`, all folders, the markers and the Python package. A server it manages is still called a preview.
 
+Installed on this Mac with `./install.sh` on 2026-12-27: `kankan` is on the PATH, and both agent files have the section. The GitHub repository is now `Jay-Ahuja/KanKan`; the local folder is still `preview-cli`.
+
 ## In progress
 
 ## Blockers / known bugs
@@ -28,9 +30,8 @@ None known.
 
 All milestones of the spec are built. What is left is by hand, because no agent can do it:
 
-1. Run `./install.sh`.
-2. Ask Codex to run `kankan list`, and check that it asks to run it outside its sandbox (spec decision 30).
-3. Open one preview's URL on the iPhone and one on the MacBook.
+1. Ask Codex to run `kankan list`, and check that it asks to run it outside its sandbox (spec decision 30).
+2. Open one preview's URL on the iPhone and one on the MacBook.
 
 After that, run: `/callista:retro`. It hasn't run yet.
 
