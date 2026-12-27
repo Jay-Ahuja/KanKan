@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from preview.registry import open_registry
+from kankan.registry import open_registry
 from seed import add_preview
 from tests.e2e.conftest import LAUNCHER, Run, alive, serve_entries
 from tests.fixtures.projects import add_worktree

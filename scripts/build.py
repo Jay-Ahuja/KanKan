@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MAIN = "from preview.cli import main\n\nraise SystemExit(main())\n"
+MAIN = "from kankan.cli import main\n\nraise SystemExit(main())\n"
 
 
 def build(target: Path) -> Path:
@@ -16,7 +16,7 @@ def build(target: Path) -> Path:
     if target.exists():
         shutil.rmtree(target)
     shutil.copytree(
-        ROOT / "src" / "preview", app / "preview", ignore=shutil.ignore_patterns("__pycache__")
+        ROOT / "src" / "kankan", app / "kankan", ignore=shutil.ignore_patterns("__pycache__")
     )
     (app / "__main__.py").write_text(MAIN)
     launcher.parent.mkdir()

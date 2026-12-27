@@ -3,7 +3,7 @@ name = "preview"
 description = "Private preview deployment manager for Git worktrees"
 requires-python = ">=3.11"
 dependencies = [] # standard library only: spec decision 23
-dynamic = ["version"] # src/preview/__init__.py
+dynamic = ["version"] # src/kankan/__init__.py
 
 [tool.pytest.ini_options]
 # tests/live is left out on purpose: it uses the real Tailscale. Run it with `make live`.

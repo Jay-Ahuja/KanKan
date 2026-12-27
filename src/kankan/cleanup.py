@@ -3,9 +3,9 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from preview import logs, previews
-from preview.errors import PreviewError
-from preview.registry import Preview, Registry, open_registry
+from kankan import logs, previews
+from kankan.errors import PreviewError
+from kankan.registry import Preview, Registry, open_registry
 
 
 @dataclass

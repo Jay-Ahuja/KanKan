@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from preview import processes
-from preview.registry import Preview, open_registry
+from kankan import processes
+from kankan.registry import Preview, open_registry
 from tests.fixtures import tailscale
 from tests.fixtures.projects import add_worktree, make_repository, write_program
 

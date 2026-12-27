@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from dataclasses import astuple, dataclass, fields
 from pathlib import Path
 
-from preview.errors import PreviewError
+from kankan.errors import PreviewError
 
 FILE_NAME = "registry.sqlite3"
 

@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from preview import frameworks
-from preview.errors import PreviewError
-from preview.frameworks import App
+from kankan import frameworks
+from kankan.errors import PreviewError
+from kankan.frameworks import App
 
 FASTAPI_APP = "from fastapi import FastAPI\n\napp = FastAPI()\n"
 FLASK_APP = "from flask import Flask\n\napp = Flask(__name__)\n"

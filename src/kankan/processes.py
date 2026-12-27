@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from preview.errors import PreviewError
+from kankan.errors import PreviewError
 
 # How long a group gets to end after TERM, and then after KILL.
 TERM_TIMEOUT = 10.0

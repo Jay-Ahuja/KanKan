@@ -16,12 +16,12 @@ from typing import Any
 
 import pytest
 
-from preview import ports, previews, processes, tailscale
-from preview.cli import main
-from preview.errors import PreviewError
-from preview.frameworks import App
-from preview.git import Worktree
-from preview.registry import Preview, open_registry
+from kankan import ports, previews, processes, tailscale
+from kankan.cli import main
+from kankan.errors import PreviewError
+from kankan.frameworks import App
+from kankan.git import Worktree
+from kankan.registry import Preview, open_registry
 from seed import add_preview
 from tests.fixtures.projects import add_worktree, git
 from tests.fixtures.tailscale import NAME, SERVE_STATUS, STATUS, add_entry, write_config

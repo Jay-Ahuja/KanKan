@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
-from preview.errors import PreviewError
+from kankan.errors import PreviewError
 
 FILE_NAME = "preview.toml"
 MAX_READY_TIMEOUT = 3600

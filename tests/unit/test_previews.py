@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from preview import previews, processes, tailscale
-from preview.cli import _signals_as_interrupts, main
-from preview.errors import PreviewError
-from preview.git import Worktree
-from preview.registry import open_registry
+from kankan import previews, processes, tailscale
+from kankan.cli import _signals_as_interrupts, main
+from kankan.errors import PreviewError
+from kankan.git import Worktree
+from kankan.registry import open_registry
 from seed import add_preview
 from tests.fixtures.tailscale import NAME, SERVE_STATUS, STATUS, add_entry, write_config
 from tests.unit.conftest import rows, running

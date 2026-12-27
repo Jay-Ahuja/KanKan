@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from preview.errors import PreviewError
-from preview.git import current_worktree
+from kankan.errors import PreviewError
+from kankan.git import current_worktree
 from tests.fixtures.projects import git
 
 

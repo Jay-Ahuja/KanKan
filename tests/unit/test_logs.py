@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from preview import logs, previews, processes
-from preview.cli import main
-from preview.errors import PreviewError
-from preview.previews import PortTaken
-from preview.registry import open_registry
+from kankan import logs, previews, processes
+from kankan.cli import main
+from kankan.errors import PreviewError
+from kankan.previews import PortTaken
+from kankan.registry import open_registry
 from seed import add_preview
 
 Script = Callable[..., None]

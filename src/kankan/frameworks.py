@@ -10,9 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from preview.errors import PreviewError
-from preview.ports import HOST
-from preview.settings import FILE_NAME
+from kankan.errors import PreviewError
+from kankan.ports import HOST
+from kankan.settings import FILE_NAME
 
 
 @dataclass(frozen=True)

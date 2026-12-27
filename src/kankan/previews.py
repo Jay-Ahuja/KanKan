@@ -18,12 +18,12 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from preview import config, frameworks, git, locks, logs, ports, processes, settings, tailscale
-from preview.errors import PreviewError
-from preview.frameworks import App
-from preview.git import Worktree, current_worktree, worktree_at
-from preview.processes import Identity, Process
-from preview.registry import Preview, Registry, open_registry
+from kankan import config, frameworks, git, locks, logs, ports, processes, settings, tailscale
+from kankan.errors import PreviewError
+from kankan.frameworks import App
+from kankan.git import Worktree, current_worktree, worktree_at
+from kankan.processes import Identity, Process
+from kankan.registry import Preview, Registry, open_registry
 
 LOG_LINES_ON_FAILURE = 20
 # Next.js checks the origin of every request below /_next before it looks for the file.

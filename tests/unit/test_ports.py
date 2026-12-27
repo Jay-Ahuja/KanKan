@@ -2,8 +2,8 @@ import socket
 
 import pytest
 
-from preview import ports
-from preview.errors import PreviewError
+from kankan import ports
+from kankan.errors import PreviewError
 
 
 @pytest.mark.parametrize("address", ["127.0.0.1", "0.0.0.0", "::1", "::"])  # noqa: S104 - never listens

@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from preview import tailscale
-from preview.errors import PreviewError
+from kankan import tailscale
+from kankan.errors import PreviewError
 from tests.fixtures import tailscale as stand_in
 from tests.fixtures.tailscale import NAME, SERVE_STATUS, STATUS, write_config
 

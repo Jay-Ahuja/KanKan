@@ -3,7 +3,7 @@
 import tomllib
 from pathlib import Path
 
-from preview.errors import PreviewError
+from kankan.errors import PreviewError
 
 MAX_RUNNING = 6
 

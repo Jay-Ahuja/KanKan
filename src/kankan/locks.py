@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from preview.errors import PreviewError
+from kankan.errors import PreviewError
 
 
 @contextmanager

@@ -10,8 +10,8 @@ from collections.abc import Callable, Collection, Iterator
 from io import FileIO
 from pathlib import Path
 
-from preview import settings
-from preview.errors import PreviewError
+from kankan import settings
+from kankan.errors import PreviewError
 
 LIMIT = 20 * 1024 * 1024  # bytes. A log over it is trimmed to its last half.
 BLOCK = 64 * 1024

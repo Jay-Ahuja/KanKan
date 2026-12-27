@@ -29,7 +29,7 @@ seed:
 	PYTHONPATH=src $(BIN)/python scripts/seed.py "$(STATE)"
 
 run:
-	PREVIEW_STATE_DIR="$(STATE)" PYTHONPATH=src $(BIN)/python -m preview $(ARGS)
+	PREVIEW_STATE_DIR="$(STATE)" PYTHONPATH=src $(BIN)/python -m kankan $(ARGS)
 
 lint:
 	$(BIN)/ruff check .

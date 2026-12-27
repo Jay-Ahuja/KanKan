@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-import preview.registry as registry_module
-from preview.errors import PreviewError
-from preview.paths import state_dir
-from preview.registry import FILE_NAME, MIGRATIONS, open_registry
+import kankan.registry as registry_module
+from kankan.errors import PreviewError
+from kankan.paths import state_dir
+from kankan.registry import FILE_NAME, MIGRATIONS, open_registry
 from seed import add_preview, seed
 
 

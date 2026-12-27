@@ -14,12 +14,12 @@ from typing import Any
 
 import pytest
 
-from preview import git as preview_git
-from preview import previews, processes
-from preview.cli import main
-from preview.errors import PreviewError
-from preview.processes import Identity, Process
-from preview.registry import open_registry
+from kankan import git as preview_git
+from kankan import previews, processes
+from kankan.cli import main
+from kankan.errors import PreviewError
+from kankan.processes import Identity, Process
+from kankan.registry import open_registry
 from seed import add_preview
 from tests.fixtures.projects import FIXTURES, add_worktree, git
 from tests.unit.conftest import rows, running

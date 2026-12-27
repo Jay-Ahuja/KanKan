@@ -5,12 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from preview import locks
-from preview.errors import PreviewError
+from kankan import locks
+from kankan.errors import PreviewError
 
 HOLD = """
 import pathlib, sys, time
-from preview import locks
+from kankan import locks
 with locks.hold(pathlib.Path(sys.argv[1]), "same"):
     print("held", flush=True)
     time.sleep(60)

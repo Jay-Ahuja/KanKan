@@ -14,10 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from preview import processes
-from preview.errors import PreviewError
-from preview.previews import _kill_unrecorded
-from preview.processes import Identity, end_group, find
+from kankan import processes
+from kankan.errors import PreviewError
+from kankan.previews import _kill_unrecorded
+from kankan.processes import Identity, end_group, find
 
 Launch = Callable[[str, Path], tuple[subprocess.Popen[bytes], Identity]]
 

@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from preview import settings
-from preview.errors import PreviewError
-from preview.settings import Settings
+from kankan import settings
+from kankan.errors import PreviewError
+from kankan.settings import Settings
 
 
 @pytest.fixture

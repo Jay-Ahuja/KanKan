@@ -14,9 +14,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from build import ROOT, build
-from preview.errors import PreviewError
-from preview.paths import default_state_dir
-from preview.registry import FILE_NAME, open_registry
+from kankan.errors import PreviewError
+from kankan.paths import default_state_dir
+from kankan.registry import FILE_NAME, open_registry
 
 INSTRUCTIONS = ROOT / "scripts" / "agent-instructions.md"
 AGENT_FILES = (".claude/CLAUDE.md", ".codex/AGENTS.md")
@@ -94,7 +94,7 @@ def _places(home: Path) -> tuple[Path, Path]:
     launcher = home / ".local" / "bin" / "preview"
     ours = f" -I {shlex.quote(str(copy / 'app'))} ".encode()
     for path, is_ours in (
-        (copy, not copy.is_symlink() and (copy / "app" / "preview" / "cli.py").is_file()),
+        (copy, not copy.is_symlink() and (copy / "app" / "kankan" / "cli.py").is_file()),
         (launcher, launcher.is_file() and ours in launcher.read_bytes()),
     ):
         if os.path.lexists(path) and not is_ours:

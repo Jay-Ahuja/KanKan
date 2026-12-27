@@ -14,10 +14,10 @@ from typing import Any
 
 import pytest
 
-from preview import logs, previews, processes
-from preview.cleanup import cleanup
-from preview.cli import main
-from preview.registry import FILE_NAME, Preview, Registry, open_registry
+from kankan import logs, previews, processes
+from kankan.cleanup import cleanup
+from kankan.cli import main
+from kankan.registry import FILE_NAME, Preview, Registry, open_registry
 from seed import add_preview
 from tests.fixtures.projects import add_worktree
 from tests.fixtures.tailscale import NAME, SERVE_STATUS, add_entry, write_config

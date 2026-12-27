@@ -8,7 +8,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any
 
-from preview.errors import PreviewError
+from kankan.errors import PreviewError
 
 # Adding an entry can wait for a person to approve HTTPS in a browser. Don't wait with it.
 TIMEOUT = 20

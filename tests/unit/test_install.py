@@ -7,8 +7,8 @@ import pytest
 
 import build
 import install
-from preview.errors import PreviewError
-from preview.registry import open_registry
+from kankan.errors import PreviewError
+from kankan.registry import open_registry
 from seed import add_preview
 
 AGENT_FILES = (".claude/CLAUDE.md", ".codex/AGENTS.md")
@@ -82,7 +82,7 @@ def test_installing_again_replaces_the_copy_and_only_the_section(home: Path) -> 
     assert files(home) == first
 
     # An older version: another copy, another launcher, another section, and text added since.
-    stale = write(home / ".local/share/preview/app/preview/removed.py", b"")
+    stale = write(home / ".local/share/preview/app/kankan/removed.py", b"")
     launcher = home / ".local/bin/preview"
     launcher.write_text(launcher.read_text() + "# older\n")
     path.write_bytes(f"Edited.\n\n{START}\nold section\n{END}\nAfter.\n".encode())
@@ -221,7 +221,7 @@ def test_a_linked_copy_folder_is_left_alone(home: Path) -> None:
         with pytest.raises(PreviewError, match="not made by this installer"):
             action(home)
     assert copy.is_symlink()
-    assert (home / "elsewhere/app/preview/cli.py").is_file()
+    assert (home / "elsewhere/app/kankan/cli.py").is_file()
 
 
 @pytest.mark.parametrize("name", [".local/bin/preview", ".local/share/preview/notes.txt"])

@@ -6,8 +6,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from preview.errors import PreviewError
-from preview.registry import Preview, Registry, open_registry
+from kankan.errors import PreviewError
+from kankan.registry import Preview, Registry, open_registry
 
 DEFAULT = Preview(
     id="shop-main-1a2b",

@@ -4,7 +4,7 @@ import errno
 import socket
 from collections.abc import Collection
 
-from preview.errors import PreviewError
+from kankan.errors import PreviewError
 
 PORTS = range(3000, 4000)
 HOST = "127.0.0.1"

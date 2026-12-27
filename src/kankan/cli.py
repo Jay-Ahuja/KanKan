@@ -8,10 +8,10 @@ import sys
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 
-from preview import __version__, cleanup, logs, previews, tailscale
-from preview.errors import PreviewError
-from preview.paths import state_dir
-from preview.registry import Preview, open_registry
+from kankan import __version__, cleanup, logs, previews, tailscale
+from kankan.errors import PreviewError
+from kankan.paths import state_dir
+from kankan.registry import Preview, open_registry
 
 
 def main(argv: Sequence[str] | None = None) -> int:

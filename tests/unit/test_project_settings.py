@@ -14,10 +14,10 @@ from typing import Any
 
 import pytest
 
-from preview import previews, processes
-from preview.cli import main
-from preview.errors import PreviewError
-from preview.registry import FILE_NAME
+from kankan import previews, processes
+from kankan.cli import main
+from kankan.errors import PreviewError
+from kankan.registry import FILE_NAME
 from tests.fixtures.projects import FIXTURES, write_program
 from tests.fixtures.tailscale import NAME, SERVE_STATUS
 from tests.unit.conftest import rows, running

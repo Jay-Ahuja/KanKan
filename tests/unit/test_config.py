@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from preview import config
-from preview.errors import PreviewError
+from kankan import config
+from kankan.errors import PreviewError
 
 
 @pytest.fixture

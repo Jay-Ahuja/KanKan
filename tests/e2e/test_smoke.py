@@ -2,8 +2,8 @@ import json
 import subprocess
 from pathlib import Path
 
-from preview import __version__
-from preview.registry import FILE_NAME, open_registry
+from kankan import __version__
+from kankan.registry import FILE_NAME, open_registry
 from seed import add_preview
 from tests.e2e.conftest import Run
 
