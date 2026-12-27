@@ -43,4 +43,4 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 
 ## Last checked
 
-2026-12-26: `make check` (325 unit tests) and `make e2e` (39 tests), run one after the other. All passed with no warnings. `make live` (12 tests) passed before the fixes of the whole-branch review, and wasn't run again. CI has not run yet: nothing has been pushed.
+2026-12-27, after the rename: format, lint, types and all 325 unit tests, `make e2e` (39 tests) and `make live` (12 tests). All passed with no warnings, and the Tailscale Serve entries were the same afterwards. `main` is pushed, the rename isn't. CI runs on pull requests only, and there hasn't been one yet.
