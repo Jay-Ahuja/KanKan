@@ -35,7 +35,7 @@ All small, from the review of the whole branch:
 
 All milestones of the spec are built. What is left is by hand, because no agent can do it:
 
-1. Open one preview's URL on the iPhone and one on the MacBook.
+1. Open a preview's URL on the iPhone. The MacBook opened one on 2026-12-27.
 
 After that, run: `/callista:debug cleanup prints no report when TERM or HUP ends it`
 
