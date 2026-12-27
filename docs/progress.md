@@ -18,11 +18,13 @@ Milestone 5: `sh install.sh` installs or upgrades the command for this account a
 
 ## Blockers / known bugs
 
-- `install.sh` isn't executable, so the spec's `./install.sh` doesn't work yet; `sh install.sh` does. The unattended session wasn't allowed to run `chmod`. Fix: `chmod +x install.sh`, then commit it.
+- `install.sh` is executable now, but no test would notice if it weren't: `tests/e2e/test_install.py` always runs it through `/bin/sh`. The README still says `sh install.sh`, where the spec says `./install.sh`.
 
 ## Next step
 
-Run: `chmod +x install.sh`, and commit it. Then, by hand, because no agent can do it:
+Run: `/callista:build docs/specs/01-preview-cli.md milestone 5`: only this is left. Run `install.sh` directly in `tests/e2e/test_install.py`, with one run through `sh` kept, and say `./install.sh` in the README, the spec's decision 71 and this file. Then remove the blocker above.
+
+Then, by hand, because no agent can do it:
 
 1. Merge this branch, and run `./install.sh`.
 2. Ask Codex to run `preview list`, and check that it asks to run it outside its sandbox (spec decision 30).
