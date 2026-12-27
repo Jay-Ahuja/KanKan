@@ -109,7 +109,7 @@ True today, will break later. /callista:handoff raises these when the next step 
 - An installed launcher is recognised by its `-I <path>` text. Breaks at: changing the launcher in `build.py`: the installer would then refuse to upgrade older ones.
 - One installer runs at a time. Two share the folder `.kankan-new`, so one can fail; running it again repairs that.
 - A `start` that begins while `--uninstall` is checking the registry isn't seen, and its server and Serve entry then stay. Installing again and `kankan stop` ends it. Breaks at: uninstalling while agents work.
-- Agents can run `kankan` outside their sandbox. Unverified for Codex; the user checks it by hand after installing (spec decision 30).
+- Codex asks to run `kankan` outside its sandbox (spec decision 30). Seen with 0.180.0 on 2026-12-27, for `kankan list`. By default its automatic reviewer answers, not the user; with `approvals_reviewer = "user"` the question is shown. Breaks at: the reviewer refusing another command, such as `start`, which wasn't tried.
 
 ## Decisions
 
