@@ -54,6 +54,7 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - `lsof` escapes letters outside ASCII in paths unless `LC_CTYPE` is UTF-8.
 - Next.js 16.5.3 answers a live-reload connection from a refused origin by hanging up, which Tailscale turns into 502, and never answered one to a bare `/_next/webpack-hmr`. The live test takes the path from the page's scripts and the `id` from the page, which works.
 - With `proxy` in package.json, react-scripts 5.0.1 doesn't just refuse unknown hostnames: on 127.0.0.1 it ends at once with "options.allowedHosts[0] should be a non-empty string". `DANGEROUSLY_DISABLE_HOST_CHECK=true` prevents that.
+- Create React App's live-reload server drops a page that leaves its pings unanswered, within three pings. The live tests' client answers them.
 - `lsof -p ""` lists every process instead of none.
 - `str.format` fails on a command with other braces, such as JSON. `_launch` replaces `{port}` and `{host}` only.
 - The exceptions of `UnicodeDecodeError` and the like quote what they couldn't read. `settings.py` raises `from None` for env files.

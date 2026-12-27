@@ -9,12 +9,15 @@ import json
 import os
 import re
 import socket
+import socketserver
 import ssl
 import subprocess
+import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -24,6 +27,7 @@ from tests.fixtures.projects import git, make_repository
 from tests.live.conftest import LAUNCHER, Run, open_url
 
 PAGE = "export default function Page() {{ return <h1>{}</h1> }}\n"
+PING = "(ping)"
 REACT_PACKAGE = {
     "dependencies": {"react": "^19", "react-dom": "^19", "react-scripts": "5.0.1"},
     # As in every project that Create React App makes. Without it, react-scripts adds one itself.
@@ -147,9 +151,10 @@ def live_reload_path(url: str) -> str:
 
 @contextmanager
 def live_reload(url: str, path: str) -> Iterator[tuple[int, Iterator[str]]]:
-    """Open Next.js's live-reload connection as a page opened at this URL does.
+    """Open a live-reload connection as a page opened at this URL does.
 
-    Gives the status of the answer (101 when accepted) and the messages that follow.
+    Gives the status of the answer (101 when accepted) and the messages that follow, with PING
+    for each ping that was answered.
     """
     host = urlsplit(url).hostname or ""
     # macOS keeps its CA certificates here. This Mac's python3 doesn't look there by itself.
@@ -173,10 +178,20 @@ def live_reload(url: str, path: str) -> Iterator[tuple[int, Iterator[str]]]:
 
             def messages() -> Iterator[str]:
                 while True:
-                    _, size = stream.read(2)
+                    start = stream.read(2)
+                    assert len(start) == 2, "the server dropped the connection"
+                    kind, size = start[0] & 0x0F, start[1]
                     if size >= 126:
                         size = int.from_bytes(stream.read(2 if size == 126 else 8))
-                    yield stream.read(size).decode(errors="replace")
+                    content = stream.read(size)
+                    assert kind != 0x8, f"the server closed the connection: {content!r}"
+                    if kind == 0x9:
+                        # As a browser does: servers drop a page that doesn't answer. The four
+                        # zeros are the key that a client must mask its content with.
+                        connection.sendall(bytes([0x8A, 0x80 | size, 0, 0, 0, 0]) + content)
+                        yield PING
+                    else:
+                        yield content.decode(errors="replace")
 
             yield status, messages()
 
@@ -214,10 +229,19 @@ def test_next_live_reload_works_once_the_printed_line_is_added(
     assert "Changed in Next.js" in open_url(url)[1]
 
 
-def test_a_create_react_app_worktree_is_reachable_and_reloads(
-    preview: Run, worktrees: dict[str, Path]
-) -> None:
+@pytest.fixture
+def react_worktree(worktrees: dict[str, Path]) -> Path:
+    """The Create React App worktree as it was committed, whatever an earlier test changed."""
     worktree = worktrees["cra"]
+    git(worktree, "checkout", "--quiet", "--", ".")
+    (worktree / "preview.toml").unlink(missing_ok=True)
+    return worktree
+
+
+def test_a_create_react_app_worktree_is_reachable_and_reloads(
+    preview: Run, react_worktree: Path
+) -> None:
+    worktree = react_worktree
     url, warnings = start(preview, worktree)
     assert warnings == ""
     status, page = open_url(url)
@@ -226,10 +250,15 @@ def test_a_create_react_app_worktree_is_reachable_and_reloads(
     assert "Hello from React" in open_url(f"{url}{script}")[1]
     with live_reload(url, "/ws") as (answer, messages):
         assert answer == 101
+        # A page stays connected for as long as it answers. Without answers it is gone by now.
+        for _ in range(3):
+            assert PING in messages
         source = worktree / "src" / "index.js"
         source.write_text(source.read_text().replace("Hello from", "Changed in"))
         seen = []
         for message in messages:
+            if message == PING:
+                continue
             seen.append(message)
             # Every connection starts with an "ok". The one after "invalid" is for the change.
             if '"ok"' in message and any('"invalid"' in earlier for earlier in seen):
@@ -241,11 +270,30 @@ def test_a_create_react_app_worktree_is_reachable_and_reloads(
         socket.create_connection(("127.0.0.1", urlsplit(url).port or 0), timeout=5)
 
 
+class Backend(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(f"The backend got {self.path}".encode())
+
+
+@pytest.fixture
+def backend() -> Iterator[str]:
+    """The URL of a running server for `proxy` to lead to."""
+    # Not HTTPServer, which looks up this Mac's name first: slow here (see Gotchas).
+    with socketserver.TCPServer(("127.0.0.1", 0), Backend) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+        server.shutdown()
+        thread.join()
+
+
 def test_create_react_app_with_a_proxy_works_once_the_printed_line_is_added(
-    preview: Run, worktrees: dict[str, Path]
+    preview: Run, react_worktree: Path, backend: str
 ) -> None:
-    worktree = worktrees["cra"]
-    package = REACT_PACKAGE | {"proxy": "http://127.0.0.1:9"}
+    worktree = react_worktree
+    package = REACT_PACKAGE | {"proxy": backend}
     (worktree / "package.json").write_text(json.dumps(package))
     refused = preview(worktree, "start")
     assert refused.returncode == 1
@@ -264,3 +312,6 @@ def test_create_react_app_with_a_proxy_works_once_the_printed_line_is_added(
     assert warnings == ""
     status, page = open_url(url)
     assert (status, "<title>Create React App</title>" in page) == ("200", True)
+    assert open_url(f"{url}/api/cart") == ("200", "The backend got /api/cart")
+    with live_reload(url, "/ws") as (answer, _):
+        assert answer == 101

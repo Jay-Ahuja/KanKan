@@ -126,7 +126,8 @@ def check(worktree: Path, folder: Path, app: App, variables: Mapping[str, str]) 
     ):
         raise PreviewError(
             "package.json sets `proxy`, so Create React App checks hostnames, which keeps it from "
-            f"starting on {HOST}. To allow it, turn that check off in {worktree / FILE_NAME}:\n"
+            f"starting on {HOST}. To let it start, turn that check off in "
+            f"{worktree / FILE_NAME}:\n"
             f'  env = {{ {HOST_CHECK} = "true" }}'
         )
 
