@@ -102,6 +102,9 @@ True today, will break later. /callista:handoff raises these when the next step 
 - The tailnet's access rules admit only people the user trusts. Breaks at: sharing the tailnet or this machine.
 - `/usr/local/bin/python3` stays at 3.11 or newer. Breaks at: a Python change or removal.
 - The installed launcher names the real interpreter that `python3` led to, such as `.../Versions/3.13/bin/python3.13`. Breaks at: removing that Python, or a Homebrew one, whose folder changes with every update. Running the installer again repairs it.
+- The installer uses `~/.claude`, `~/.codex` and the default state folder. Breaks at: setting `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, whose agents then don't get the section, or `PREVIEW_STATE_DIR` for good, whose running previews `--uninstall` doesn't see.
+- An installed launcher is recognised by its `-I <path>` text. Breaks at: changing the launcher in `build.py`: the installer would then refuse to upgrade older ones.
+- One installer runs at a time. Two share the folder `.preview-new`, so one can fail; running it again repairs that.
 - A `start` that begins while `--uninstall` is checking the registry isn't seen, and its server and Serve entry then stay. Installing again and `preview stop` ends it. Breaks at: uninstalling while agents work.
 - Agents can run `preview` outside their sandbox. Unverified for Codex; the user checks it by hand after installing (spec decision 30).
 

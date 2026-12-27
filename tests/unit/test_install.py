@@ -129,6 +129,7 @@ def test_uninstall_removes_everything_but_backups_and_state(home: Path) -> None:
     assert left[".claude/CLAUDE.md"] == b"Mine.\n"
     assert not (home / ".local/share/preview").exists()
     assert install.uninstall(home)[0] == "preview is not installed."
+    assert files(home) == left  # also a file that has no section
 
 
 def test_uninstall_without_a_registry_creates_none(home: Path) -> None:
@@ -183,6 +184,44 @@ def test_damaged_markers_change_nothing(home: Path, text: str) -> None:
         with pytest.raises(PreviewError, match=r"AGENTS\.md"):
             action(home)
         assert files(home) == before
+
+
+def test_text_added_while_the_installer_runs_is_kept(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = write(home / AGENT_FILES[0], b"Mine.\n")
+    made = home / AGENT_FILES[1]  # by the installer, so it would be deleted again
+
+    def first_edit(step: str, texts: dict[Path, bytes]) -> None:
+        """Let someone else add these texts right before this step, which follows the checks."""
+        original = getattr(install, step)
+
+        def edited(argument: Path) -> object:
+            for file, text in texts.items():
+                file.write_bytes(file.read_bytes() + text)
+            return original(argument)
+
+        monkeypatch.setattr(install, step, edited)
+
+    first_edit("build", {path: b"During install.\n"})
+    install.install(home)
+    assert path.read_text().startswith(f"Mine.\nDuring install.\n\n{START}\n")
+    first_edit("_require_all_stopped", {path: b"During uninstall.\n", made: b"New.\n"})
+    install.uninstall(home)
+    assert path.read_bytes() == b"Mine.\nDuring install.\nDuring uninstall.\n"
+    assert made.read_bytes() == b"New.\n"
+
+
+def test_a_linked_copy_folder_is_left_alone(home: Path) -> None:
+    install.install(home)
+    copy = home / ".local/share/preview"
+    copy.rename(home / "elsewhere")
+    copy.symlink_to(home / "elsewhere")
+    for action in (install.install, install.uninstall):
+        with pytest.raises(PreviewError, match="not made by this installer"):
+            action(home)
+    assert copy.is_symlink()
+    assert (home / "elsewhere/app/preview/cli.py").is_file()
 
 
 @pytest.mark.parametrize("name", [".local/bin/preview", ".local/share/preview/notes.txt"])
@@ -248,6 +287,22 @@ def test_a_failed_write_leaves_the_old_file_and_nothing_else(
     assert files(home) == {AGENT_FILES[0]: b"Mine.\n"}
 
 
+def test_a_write_that_is_cut_off_at_its_end_stays_an_interruption(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = home / "file"
+    replace = Path.replace
+
+    def replace_and_stop(source: Path, target: Path) -> None:
+        replace(source, target)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Path, "replace", replace_and_stop)
+    with pytest.raises(KeyboardInterrupt):
+        install._write(path, b"whole", 0o644)
+    assert files(home) == {"file": b"whole"}
+
+
 def test_install_says_when_its_folder_is_not_on_the_path(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -271,11 +326,21 @@ def test_failures_are_messages(
     assert "CLAUDE.md" in error
     assert not (home / ".local/share").exists()
 
+    def cut_off(_: Path) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(install, "install", cut_off)
+    assert install.main([]) == 130
+    assert "Run it again" in capsys.readouterr().err
+
 
 def test_the_section_tells_agents_what_they_need() -> None:
     text = install.INSTRUCTIONS.read_text()
     for needed in (
         *("preview start", "preview stop", "preview logs", "preview restart", "{port}"),
+        # Without a host, Vite and Next.js listen where `start` refuses them. A restart keeps the
+        # command and folder of the first start.
+        *("--host {host} --port {port}", "--hostname {host}", "`command` or `dir`"),
         *("outside the sandbox", "Codex", "tailscale serve", "Funnel"),
     ):
         assert needed in text

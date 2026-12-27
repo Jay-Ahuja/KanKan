@@ -1,7 +1,7 @@
 """Install `preview` for this account, or remove it again. Run by install.sh.
 
-Everything is checked before anything changes, and files that the installer didn't make, or text
-outside its markers, are never touched.
+Places and markers are checked before anything changes, and files that the installer didn't make, or
+text outside its markers, are never touched.
 """
 
 import argparse
@@ -22,13 +22,14 @@ INSTRUCTIONS = ROOT / "scripts" / "agent-instructions.md"
 AGENT_FILES = (".claude/CLAUDE.md", ".codex/AGENTS.md")
 START = b"<!-- preview:start -->"
 END = b"<!-- preview:end -->"
+UNFINISHED = "It may be half done. Run it again to finish: that is safe."
 
 
 def install(home: Path) -> list[str]:
     """Install or upgrade. Returns what to tell the user."""
     copy, launcher = _places(home)
     section = START + b"\n" + INSTRUCTIONS.read_bytes().strip() + b"\n" + END
-    changes = [(path, _with_section(path, section)) for path in _agent_files(home)]
+    agent_files = _agent_files(home)
     staged = copy.with_name(".preview-new")
     copy.parent.mkdir(parents=True, exist_ok=True)
     # The launcher that build makes leads to the staged copy. Ours leads to the final place.
@@ -41,7 +42,9 @@ def install(home: Path) -> list[str]:
     _write(launcher, script.encode(), 0o755)
 
     lines = [f"Installed preview: {launcher}"]
-    for path, content in changes:
+    for path in agent_files:
+        # Read again only now: someone may have edited it since the check.
+        content = _with_section(path, section)
         backup = _backup(path)
         if path.exists() and _section(path) is None and not backup.exists():
             _write(backup, path.read_bytes(), _mode(path))
@@ -56,16 +59,18 @@ def install(home: Path) -> list[str]:
 def uninstall(home: Path) -> list[str]:
     """Remove what `install` added. Returns what to tell the user."""
     copy, launcher = _places(home)
-    changes = [
-        (path, _without_section(path)) for path in _agent_files(home) if _section(path) is not None
-    ]
+    agent_files = _agent_files(home)
     state = default_state_dir(home)
     _require_all_stopped(state)
     lines = []
     if launcher.exists():
         launcher.unlink()
         lines.append(f"Removed {launcher}")
-    for path, content in changes:
+    for path in agent_files:
+        if _section(path) is None:
+            continue
+        # Read again only now: someone may have edited it since the check.
+        content = _without_section(path)
         if content or _backup(path).exists():
             _write(path, content, _mode(path))
             lines.append(f"Removed the instructions for agents from {path}")
@@ -89,7 +94,7 @@ def _places(home: Path) -> tuple[Path, Path]:
     launcher = home / ".local" / "bin" / "preview"
     ours = f" -I {shlex.quote(str(copy / 'app'))} ".encode()
     for path, is_ours in (
-        (copy, (copy / "app" / "preview" / "cli.py").is_file()),
+        (copy, not copy.is_symlink() and (copy / "app" / "preview" / "cli.py").is_file()),
         (launcher, launcher.is_file() and ours in launcher.read_bytes()),
     ):
         if os.path.lexists(path) and not is_ours:
@@ -130,8 +135,14 @@ def _require_all_stopped(state: Path) -> None:
 
 
 def _agent_files(home: Path) -> list[Path]:
-    """The files themselves, where they are links: writing would replace the link."""
-    return list(dict.fromkeys((home / name).resolve() for name in AGENT_FILES))
+    """The files themselves, where they are links: writing would replace the link.
+
+    Fails if the section in one of them is damaged.
+    """
+    paths = list(dict.fromkeys((home / name).resolve() for name in AGENT_FILES))
+    for path in paths:
+        _section(path)
+    return paths
 
 
 def _backup(path: Path) -> Path:
@@ -190,7 +201,7 @@ def _write(path: Path, content: bytes, mode: int) -> None:
         new.chmod(mode)
         new.replace(path)
     except BaseException:
-        new.unlink()
+        new.unlink(missing_ok=True)  # missing when cut off right after the replace
         raise
 
 
@@ -200,9 +211,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     action = uninstall if parser.parse_args(argv).uninstall else install
     try:
         print("\n".join(action(Path.home())))
-    except (PreviewError, OSError) as error:
+    except PreviewError as error:
         print(f"install: {error}", file=sys.stderr)
         return 1
+    except OSError as error:
+        print(f"install: {error}\n{UNFINISHED}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print(f"install: Interrupted.\n{UNFINISHED}", file=sys.stderr)
+        return 130
     return 0
 
 

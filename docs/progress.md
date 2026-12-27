@@ -12,17 +12,23 @@ Milestone 3: Next.js, Vite, Create React App, Flask and FastAPI are detected; an
 
 Milestone 4: `list` tells running, starting, stopped (also by a reboot), crashed and orphaned apart, and shows the current branch and memory. `logs` shows the last lines, follows with `-f` across restarts, and masks env file values. Each preview keeps its current and previous log, and `start` and `cleanup` trim those over 20 MB. `cleanup` removes orphaned previews, leftovers and logs of no preview; `--dry-run` only says what it would do. A real reboot wasn't tried: tests use records from before the last one.
 
-Left for milestone 5: the installer, agent instructions and the final two-worktree check.
+Milestone 5: `sh install.sh` installs or upgrades the command for this account and adds a section on `preview` to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`; `--uninstall` reverses that and refuses while previews run. Tested in temporary home folders only. Two worktrees of one repository run at once through real URLs, and stopping one leaves the other running: proven with a Vite sample and with a temporary clone of daydreamer.
 
 ## In progress
 
 ## Blockers / known bugs
 
-None known.
+- `install.sh` isn't executable, so the spec's `./install.sh` doesn't work yet; `sh install.sh` does. The unattended session wasn't allowed to run `chmod`. Fix: `chmod +x install.sh`, then commit it.
 
 ## Next step
 
-Run: `/callista:build docs/specs/01-preview-cli.md milestone 5`: installer, README, agent instructions and the final check with two worktrees. `scripts/build.py` already makes the folder that the installer copies.
+Run: `chmod +x install.sh`, and commit it. Then, by hand, because no agent can do it:
+
+1. Merge this branch, and run `./install.sh`.
+2. Ask Codex to run `preview list`, and check that it asks to run it outside its sandbox (spec decision 30).
+3. Open one preview's URL on the iPhone and one on the MacBook.
+
+After that, all milestones of the spec are done: `/callista:retro` hasn't run yet.
 
 ## Maintenance
 
@@ -33,4 +39,4 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 
 ## Last checked
 
-2026-12-26: `make check` (285 unit tests), `make e2e` (37 tests), `make live` (10 tests). All passed with no warnings. CI has not run yet: nothing has been pushed.
+2026-12-26: `make check` (319 unit tests), `make e2e` (39 tests), `make live` (12 tests), run one after the other. All passed with no warnings. CI has not run yet: nothing has been pushed.

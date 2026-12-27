@@ -78,7 +78,10 @@ def _problem(values: Mapping[str, Any]) -> str | None:
     if unknown:
         return f"unknown setting: {', '.join(unknown)}. Known are {', '.join(known)}."
     if "command" in values and not _is_command(values["command"]):
-        return "command must be a command in quotes, such as 'npm run dev -- --port {port}'."
+        return (
+            "command must be a command in quotes, such as "
+            "'npm run dev -- --host {host} --port {port}'."
+        )
     if "dir" in values and not _is_text(values["dir"]):
         return "dir must be a folder name in quotes."
     files = values.get("env_files", [])

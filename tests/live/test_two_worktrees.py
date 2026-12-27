@@ -29,6 +29,8 @@ def repository(name: str, folder: Path) -> Path:
         page = {"index.html": "<!doctype html><title>Sample</title>"}
         return make_repository(folder / "main", VITE_PROJECT | page)
     git(folder, "clone", "--quiet", "--no-hardlinks", str(DAYDREAMER), "main")
+    # Nothing that runs in the clone can find its way back.
+    git(folder / "main", "remote", "remove", "origin")
     return folder / "main"
 
 

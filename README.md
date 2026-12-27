@@ -42,12 +42,12 @@ Logs are in `~/.local/state/preview/logs`: the current one of each preview and, 
 
 `preview start` recognises Next.js, Vite, Create React App, Flask and FastAPI. It never installs anything: when dependencies are missing, it prints the command that installs them.
 
-For anything else, give the command: `preview start -- npm run dev -- --port {port}`. `{port}` and `{host}` stand for the address the server must listen on, and it gets them as `PORT` and `HOST` too. The command is run directly, not by a shell. For `&&`, `$PORT` and the like, use `sh -c '...'`. It must keep the server in the foreground.
+For anything else, give the command: `preview start -- npm run dev -- --host {host} --port {port}` (Next.js calls it `--hostname`). `{port}` and `{host}` stand for the address the server must listen on, and it gets them as `PORT` and `HOST` too. The command is run directly, not by a shell. For `&&`, `$PORT` and the like, use `sh -c '...'`. It must keep the server in the foreground.
 
 An optional `preview.toml` at the top of the repository sets the same and more:
 
 ```toml
-command = "npm run dev -- --port {port}"
+command = "npm run dev -- --host {host} --port {port}"
 dir = "web"                  # the app's folder; also `preview start --dir web`
 env_files = [".env.local"]   # one missing in this worktree is read from the main checkout
 env = { LOG_LEVEL = "debug" } # not for secrets: this file is committed
