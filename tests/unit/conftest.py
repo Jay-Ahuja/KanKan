@@ -1,7 +1,7 @@
 import os
 import signal
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +67,21 @@ def servers(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[subprocess.Popen[b
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
         process.wait()
+
+
+@pytest.fixture
+def interrupted_while_ending(monkeypatch: pytest.MonkeyPatch) -> Callable[[signal.Signals], None]:
+    """Send this process a signal each time it is about to end a server."""
+    end_group = processes.end_group
+
+    def plan(number: signal.Signals) -> None:
+        def interrupt_and_end(*args: Any) -> bool:
+            os.kill(os.getpid(), number)
+            return end_group(*args)
+
+        monkeypatch.setattr(processes, "end_group", interrupt_and_end)
+
+    return plan
 
 
 def rows(state: Path) -> list[Preview]:

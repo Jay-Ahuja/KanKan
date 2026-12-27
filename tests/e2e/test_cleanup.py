@@ -6,10 +6,12 @@ import shutil
 import signal
 import subprocess
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+from kankan import previews
 from kankan.registry import open_registry
 from seed import add_preview
 from tests.e2e.conftest import LAUNCHER, Run, alive, serve_entries
@@ -100,6 +102,48 @@ def test_cleanup_removes_orphans_and_leftovers_and_nothing_else(
         bystander.wait()
         for folder in (worktree, folders["crash"]):
             kankan("stop", cwd=folder)
+
+
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGHUP, signal.SIGINT])
+def test_a_cleanup_that_is_ended_says_what_it_did(
+    kankan: Run,
+    worktree: Path,
+    tmp_path: Path,
+    state: Path,
+    env: dict[str, str],
+    number: signal.Signals,
+) -> None:
+    second = add_worktree(tmp_path / "shop", tmp_path / "second", "second")
+    with open_registry(state) as registry:
+        for name, folder, port in (("first", worktree, 3901), ("second", second, 3902)):
+            add_preview(
+                registry,
+                id=name,
+                branch=name,
+                worktree=str(folder),
+                port=port,
+                state="running",
+                pid=999_999,  # macOS stops at 99998
+                process_group=999_999,
+                process_started=datetime.now(UTC).isoformat(timespec="seconds"),
+            )
+        assert statuses(kankan) == {"first": "crashed", "second": "crashed"}
+        # Another command is busy with the second preview, so the cleanup waits after the first.
+        with previews.alone(registry, str(second)):
+            cleaning = subprocess.Popen(
+                [str(LAUNCHER), "cleanup"],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            assert cleaning.stderr is not None
+            assert "Waiting for another kankan command" in cleaning.stderr.readline()
+            cleaning.send_signal(number)
+            stdout, stderr = cleaning.communicate(timeout=20)
+    assert stdout == "Cleared what was left of first, which had crashed.\n"
+    assert (cleaning.returncode, stderr) == (130, "kankan: Interrupted.\n")
+    assert statuses(kankan) == {"first": "stopped", "second": "crashed"}
 
 
 def test_logs_shows_and_follows_a_server_across_a_restart(

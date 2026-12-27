@@ -33,7 +33,7 @@ Three things keep commands that run at the same moment apart, always taken in th
 
 macOS drops a lock when its command ends, even when it is killed. So a record that says `starting` while its lock is free was left by a killed start, and the next `start` replaces it.
 
-Statuses are worked out when read (`look` in `previews.py`), from one `ps` and a few runs of `git` per worktree. `cleanup` picks its candidates from that, then takes each one's lock and looks again before it acts. Logs of no preview are deleted inside a registry transaction, because a start records its preview before it creates the log.
+Statuses are worked out when read (`look` in `previews.py`), from one `ps` and a few runs of `git` per worktree. `cleanup` picks its candidates from that, then takes each one's lock and looks again before it acts. Ctrl-C, TERM and HUP wait until the preview it is clearing is cleared, and it then still reports what it did. Logs of no preview are deleted inside a registry transaction, because a start records its preview before it creates the log.
 
 Before anything is stopped or reserved, `start` and `restart` make a plan (`_plan` in `previews.py`): `kankan.toml`, the app folder, the variables, the command and whether its program and dependencies are there. `restart` takes the command and folder from the registry and reads the rest again.
 
@@ -53,7 +53,7 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - Binding a port with `SO_REUSEADDR` on macOS succeeds while something listens on it at another address, and without it fails for a while after connections close. `ports.py` sets it and tries every address that matters.
 - `ps` prints start times in the local language and time zone. `processes.py` fixes both, or the same process would stop matching its record.
 - `os.killpg` on a group whose processes have ended but were not collected fails with "not permitted", not "no such process".
-- A program inherits blocked signals. `_uninterrupted` in `previews.py` uses that to shield `ps` and `tailscale` from Ctrl-C, but a server launched inside it would ignore TERM.
+- A program inherits blocked signals. `uninterrupted` in `previews.py` uses that to shield `ps` and `tailscale` from Ctrl-C, but a server launched inside it would ignore TERM.
 - `lsof` escapes letters outside ASCII in paths unless `LC_CTYPE` is UTF-8.
 - Next.js 16.5.3 answers a live-reload connection from a refused origin by hanging up, which Tailscale turns into 502, and never answered one to a bare `/_next/webpack-hmr`. The live test takes the path from the page's scripts and the `id` from the page, which works.
 - With `proxy` in package.json, react-scripts 5.0.1 doesn't just refuse unknown hostnames: on 127.0.0.1 it ends at once with "options.allowedHosts[0] should be a non-empty string". `DANGEROUSLY_DISABLE_HOST_CHECK=true` prevents that.
@@ -66,7 +66,7 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - `lsof` still gives the old path of a working folder that was deleted, so children of an orphaned preview can be proven ours.
 - Run `make e2e` and `make live` one after the other; `make test` may run next to `make e2e`. Those two use ports from 3000, and one that is taken for a moment ended react-scripts in a live test: it gave up with exit code 0, and by the time `start` looked, the port was free again, so no other port was tried. They also both replace `dist/`.
 - A shell script starts background jobs (`&`) with Ctrl-C ignored, and tests inherit that: those that send it then fail. `scripts/run_tests.py` undoes it for the unit tests.
-- `_uninterrupted` holds Ctrl-C back in its own thread only. `kankan` has one, but pytest-xdist's workers have two, so four tests fail there. `make test` uses separate processes instead.
+- `uninterrupted` holds Ctrl-C back in its own thread only. `kankan` has one, but pytest-xdist's workers have two, so four tests fail there. `make test` uses separate processes instead.
 - Python's stdout follows the locale, and without one it can refuse arrows and the like, which dev servers print. `logs` writes UTF-8 bytes itself.
 
 ## Assumptions

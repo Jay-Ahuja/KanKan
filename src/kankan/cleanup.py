@@ -66,27 +66,36 @@ def _clean(registry: Registry, worktree: str, dry_run: bool, report: Report) -> 
     status = previews.status(preview)
     reason = _leftover(preview, status)
     if reason:
-        ended, warning = False, None
-        if preview.state != "stopped":
-            end = previews.check_end if dry_run else previews.end
-            ended, warning = end(registry, preview)
-        if status == "orphaned":
-            if not dry_run:
-                for log in logs.of(registry.state_dir, preview.id):
-                    logs.delete(log)
-                registry.delete(preview.id)
-            verb = "Would remove" if dry_run else "Removed"
-        else:
-            verb = "Would clear what is left of" if dry_run else "Cleared what was left of"
-        stopped = f", and {'stop' if dry_run else 'stopped'} its processes" if ended else ""
-        report.done.append(f"{verb} {preview.id}, {reason}{stopped}.")
-        if warning:
-            report.warnings.append(warning)
+        # A signal that came while the server was being ended would act before this is reported.
+        with previews.uninterrupted():
+            _clear(registry, preview, status, reason, dry_run, report)
     if status != "orphaned":
         for log in _long_logs(registry.state_dir, preview):
             if not dry_run:
                 logs.trim(log)
             report.done.append(f"{'Would trim' if dry_run else 'Trimmed'} the log {log}.")
+
+
+def _clear(
+    registry: Registry, preview: Preview, status: str, reason: str, dry_run: bool, report: Report
+) -> None:
+    """End what is left of a preview, remove it if it is orphaned, and report that."""
+    ended, warning = False, None
+    if preview.state != "stopped":
+        end = previews.check_end if dry_run else previews.end
+        ended, warning = end(registry, preview)
+    if status == "orphaned":
+        if not dry_run:
+            for log in logs.of(registry.state_dir, preview.id):
+                logs.delete(log)
+            registry.delete(preview.id)
+        verb = "Would remove" if dry_run else "Removed"
+    else:
+        verb = "Would clear what is left of" if dry_run else "Cleared what was left of"
+    stopped = f", and {'stop' if dry_run else 'stopped'} its processes" if ended else ""
+    report.done.append(f"{verb} {preview.id}, {reason}{stopped}.")
+    if warning:
+        report.warnings.append(warning)
 
 
 def _delete_stray_logs(registry: Registry, dry_run: bool, report: Report) -> None:

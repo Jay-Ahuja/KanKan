@@ -392,21 +392,6 @@ def test_only_loopback_addresses_are_accepted(
         previews._check_listeners(1, 3100)
 
 
-@pytest.fixture
-def interrupted_while_ending(monkeypatch: pytest.MonkeyPatch) -> Callable[[signal.Signals], None]:
-    """Send this process a signal each time it is about to end a server."""
-    end_group = processes.end_group
-
-    def plan(number: signal.Signals) -> None:
-        def interrupt_and_end(*args: Any) -> bool:
-            os.kill(os.getpid(), number)
-            return end_group(*args)
-
-        monkeypatch.setattr(processes, "end_group", interrupt_and_end)
-
-    return plan
-
-
 @pytest.mark.parametrize("number", [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
 def test_a_restart_interrupted_while_it_stops_the_server_finishes_stopping_it(
     worktree: Path,

@@ -3,9 +3,10 @@
 import contextlib
 import json
 import shutil
+import signal
 import sqlite3
 import subprocess
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -267,6 +268,34 @@ def test_an_interrupted_cleanup_still_says_what_it_did(
     output = capsys.readouterr()
     assert output.out == f"Cleared what was left of {preview.id}, which had crashed.\n"
     assert output.err == "kankan: Interrupted.\n"
+
+
+@pytest.mark.parametrize("orphaned", [False, True])
+def test_a_cleanup_interrupted_while_it_ends_a_server_finishes_that_preview_and_reports_it(
+    worktree: Path,
+    state: Path,
+    tailscale_config: Path,
+    interrupted_while_ending: Callable[[signal.Signals], None],
+    capsys: pytest.CaptureFixture[str],
+    orphaned: bool,
+) -> None:
+    preview = add_ended(state, worktree)
+    # Changed by someone else, so there is a warning to report too.
+    write_config(tailscale_config, serve=with_entry(preview.port, "http://127.0.0.1:9999"))
+    if orphaned:
+        shutil.rmtree(worktree)
+    interrupted_while_ending(signal.SIGINT)
+    assert main(["cleanup"]) == 130
+    output = capsys.readouterr()
+    assert output.out == (
+        f"Removed {preview.id}, whose worktree {worktree} is gone.\n"
+        if orphaned
+        else f"Cleared what was left of {preview.id}, which had crashed.\n"
+    )
+    assert f"warning: The Serve entry on port {preview.port} was changed" in output.err
+    assert output.err.endswith("kankan: Interrupted.\n")
+    assert [row.state for row in rows(state)] == ([] if orphaned else ["stopped"])
+    assert logs.of(state, preview.id)[0].exists() is not orphaned
 
 
 @pytest.mark.usefixtures("tailscale_config", "servers")

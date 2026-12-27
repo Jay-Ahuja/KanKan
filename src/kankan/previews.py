@@ -39,7 +39,7 @@ class PortTaken(PreviewError):
 
 
 @contextmanager
-def _uninterrupted() -> Iterator[None]:
+def uninterrupted() -> Iterator[None]:
     """Finish ending a server before Ctrl-C, TERM or HUP can act. They do so right afterwards.
 
     Never launch a server inside: it would inherit the blocked signals and ignore TERM.
@@ -389,7 +389,7 @@ def _bring_up(
         raise
 
 
-@_uninterrupted()
+@uninterrupted()
 def _give_up_place(registry: Registry, worktree: Worktree) -> None:
     """Free the place under the cap of a start that ended before it had a server on record.
 
@@ -494,7 +494,7 @@ def _launch(
         problems = [str(error)]
         failure = PreviewError
         try:
-            with _uninterrupted():
+            with uninterrupted():
                 if process and preview.pid is None and process.returncode is None:
                     _kill_unrecorded(process)
                 end(registry, preview)
@@ -552,7 +552,7 @@ def _kill_unrecorded(process: subprocess.Popen[bytes]) -> int:
     return process.wait()
 
 
-@_uninterrupted()
+@uninterrupted()
 def end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bool, str | None]:
     """End a preview's processes, remove its Serve entry and record the state `then`.
 

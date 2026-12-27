@@ -26,7 +26,6 @@ Installed on this Mac with `./install.sh` on 2026-12-27: `kankan` is on the PATH
 
 All small, from the review of the whole branch:
 
-- `cleanup` prints no report when TERM or HUP ends it. Its test only imitates Ctrl-C.
 - At the cap, `start` doesn't suggest `cleanup` when a listed preview is a start that was cut off.
 - `stop` says "had already ended" of a start that was cut off, although its server may still run.
 - At the cap, Git can run inside a registry transaction. If it hangs, other commands fail after 10 seconds.
@@ -35,7 +34,7 @@ All small, from the review of the whole branch:
 
 All milestones of the spec are built, and the checks by hand are done: on 2026-12-27 Codex asked to run `kankan` outside its sandbox, and the iPhone and the MacBook each opened a preview.
 
-Run: `/callista:debug cleanup prints no report when TERM or HUP ends it`
+Run: `/callista:debug stop says "had already ended" of a start that was cut off, although its server may still run`
 
 ## Maintenance
 
@@ -48,6 +47,6 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 
 2026-12-27, after adding the live test for live reload in Vite: format, lint, types, all 325 unit tests and `make live` (13 tests) passed. Before that, a real browser showed CSS, JavaScript and HTML edits by itself through the real URL.
 
-2026-12-27, after the retro: `make check` (325 unit tests) and `make e2e` (39 tests), side by side, all passed.
+2026-12-27, after the fix of `cleanup`'s report: `make check` (327 unit tests) and `make e2e` (42 tests), side by side, all passed.
 
 Before that, after the rename: format, lint, types and all 325 unit tests, `make e2e` (39 tests) and `make live` (12 tests). All passed with no warnings, and the Tailscale Serve entries were the same afterwards. CI runs on pull requests only, and there hasn't been one yet.
