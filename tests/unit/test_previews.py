@@ -287,7 +287,8 @@ def test_a_server_that_could_not_be_recorded_is_ended_with_its_children(
     cut_off: bool,
 ) -> None:
     def find_nothing(_pid: int) -> None:
-        while not (worktree / "server.pid").exists():
+        # Its content, not just the file: that is empty for a moment.
+        while not (worktree / "server.pid").exists() or not (worktree / "server.pid").read_text():
             pass
         if cut_off:
             raise KeyboardInterrupt
