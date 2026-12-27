@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from kankan import tailscale
+from kankan import programs, tailscale
 from kankan.errors import PreviewError
 from tests.fixtures import tailscale as stand_in
 from tests.fixtures.tailscale import NAME, SERVE_STATUS, STATUS, write_config
@@ -35,7 +35,7 @@ def test_a_missing_failing_or_slow_tailscale_is_reported(
     write_tailscale(tmp_path, "echo 'not json'")
     with pytest.raises(PreviewError, match="Can't read the answer of `tailscale status`"):
         tailscale.tailnet()
-    monkeypatch.setattr(tailscale, "TIMEOUT", 0.2)
+    monkeypatch.setattr(programs, "TIMEOUT", 0.2)
     write_tailscale(tmp_path, "exec sleep 20")
     with pytest.raises(PreviewError, match="didn't answer within"):
         tailscale.tailnet()

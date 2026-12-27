@@ -4,14 +4,11 @@ Never `funnel`, never `serve reset`, and only single `--https=<port>` entries on
 """
 
 import json
-import subprocess
 from dataclasses import dataclass
 from typing import Any
 
+from kankan import programs
 from kankan.errors import PreviewError
-
-# Adding an entry can wait for a person to approve HTTPS in a browser. Don't wait with it.
-TIMEOUT = 20
 
 
 @dataclass(frozen=True)
@@ -119,19 +116,10 @@ def _json(*args: str) -> dict[str, Any]:
 
 
 def _run(*args: str) -> str:
-    command = f"tailscale {' '.join(args)}"
-    try:
-        result = subprocess.run(
-            ["tailscale", *args],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT,
-        )
-    except FileNotFoundError as error:
-        raise PreviewError("Can't find the tailscale command. Check your PATH.") from error
-    except subprocess.TimeoutExpired as error:
-        raise PreviewError(f"`{command}` didn't answer within {TIMEOUT} seconds.") from error
+    # Adding an entry can wait for a person to approve HTTPS in a browser. The runner's time limit
+    # ends that.
+    result = programs.run(["tailscale", *args])
     if result.returncode != 0:
+        command = f"tailscale {' '.join(args)}"
         raise PreviewError(f"`{command}` failed: {result.stderr.strip() or 'no message'}")
     return result.stdout

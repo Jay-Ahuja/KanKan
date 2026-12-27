@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -350,3 +351,31 @@ def test_at_the_cap_start_suggests_cleanup_only_when_something_is_orphaned(
     shutil.rmtree(worktree)
     with pytest.raises(PreviewError, match=f"(?s){first.id}  orphaned  .*`kankan cleanup`"):
         previews.start(state)
+
+
+@pytest.mark.usefixtures("tailscale_config", "servers")
+def test_a_git_that_hangs_neither_stops_list_nor_makes_a_preview_orphaned(
+    worktree: Path,
+    state: Path,
+    misbehaving: Callable[[str, str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    preview = previews.start(state).preview
+    git(worktree, "switch", "--quiet", "-c", "renamed")
+    assert listed(capsys)[preview.id]["branch"] == "renamed"
+    path = os.environ["PATH"]
+    misbehaving("git", "hangs")
+    before = time.monotonic()
+    item = listed(capsys)[preview.id]
+    # One wait, not one for each question.
+    assert time.monotonic() - before < 1.4
+    assert (item["status"], item["branch"]) == ("running", "feature/cart")
+    assert main(["cleanup"]) == 0
+    assert capsys.readouterr().out == "Nothing to clean up.\n"
+    assert running(worktree)
+    # What can't do without Git says so.
+    assert main(["start"]) == 1
+    assert "rev-parse --show-toplevel` didn't answer within 0.5 seconds" in capsys.readouterr().err
+    monkeypatch.setenv("PATH", path)
+    assert main(["stop"]) == 0

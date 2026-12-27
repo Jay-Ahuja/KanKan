@@ -23,6 +23,7 @@ from kankan.errors import PreviewError
 from kankan.frameworks import App
 from kankan.git import Worktree, current_worktree, worktree_at
 from kankan.processes import Identity, Process
+from kankan.programs import TooSlowError
 from kankan.registry import Preview, Registry, open_registry
 
 LOG_LINES_ON_FAILURE = 20
@@ -240,7 +241,10 @@ def status(preview: Preview) -> str:
 def _current_branch(preview: Preview) -> str | None:
     """None if its worktree is gone."""
     path = Path(preview.worktree)
-    return None if git.is_gone(path) else git.branch_at(path) or preview.branch
+    try:
+        return None if git.is_gone(path) else git.branch_at(path) or preview.branch
+    except TooSlowError:
+        return preview.branch  # the last known one. Nothing says that the worktree is gone.
 
 
 def _is_replaced(preview: Preview) -> bool:
@@ -532,14 +536,10 @@ def _launch(
         else:
             # Nothing that is provably ours is left. Whoever still listens there is someone else,
             # or a server that the command moved out of its process group.
-            left = processes.left_listening(preview.port, launched_at, Path(preview.worktree))
+            left = _left_in_background(preview, launched_at)
             if left:
-                problems.append(
-                    f"It seems to have left a server on port {preview.port} in the background: "
-                    f"PID {', '.join(map(str, left))}. That can't be proven, so it was left "
-                    f"alone. Check it, and end it yourself. {STAY}"
-                )
-                error.add_note(problems[-1])
+                problems.append(left)
+                error.add_note(left)
             elif ports.in_use(preview.port, tailnet.addresses):
                 problems.insert(0, f"Another program uses port {preview.port}.")
                 failure = PortTaken
@@ -548,6 +548,21 @@ def _launch(
         if process:
             problems.append(_last_lines(log, plan.environment.secrets))
         raise failure("\n".join(problems)) from error
+
+
+def _left_in_background(preview: Preview, launched_at: str) -> str | None:
+    """What to tell the user if a failed start may have left a server that isn't provably ours."""
+    server = f"a server on port {preview.port} in the background"
+    try:
+        left = processes.left_listening(preview.port, launched_at, Path(preview.worktree))
+    except PreviewError as error:
+        return f"Can't tell whether it left {server}. {error}"
+    if not left:
+        return None
+    return (
+        f"It seems to have left {server}: PID {', '.join(map(str, left))}. That can't be proven, "
+        f"so it was left alone. Check it, and end it yourself. {STAY}"
+    )
 
 
 def _check_listeners(group: int, port: int) -> None:
@@ -590,9 +605,10 @@ def end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bo
     problems = []
     ended = False
     warning = None
-    unrecorded = _unrecorded_server(preview)
+    unrecorded = None
     identity = _identity(preview)
     try:
+        unrecorded = _unrecorded_server(preview)
         ended = identity is not None and processes.end_group(identity, Path(preview.worktree))
     except PreviewError as error:
         problems.append(str(error))
@@ -625,7 +641,8 @@ def _joined(*warnings: str | None) -> str | None:
 def _unrecorded_server(preview: Preview) -> str | None:
     """A warning about the server of a start that was killed before it could record its PID.
 
-    The last chance to say so: once the record is cleared, nothing leads to that server.
+    The last chance to say so: once the record is cleared, nothing leads to that server. So this
+    fails, and the record stays, when it can't be told.
     """
     if preview.state != "starting" or preview.pid is not None:
         return None

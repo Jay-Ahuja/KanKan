@@ -13,8 +13,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from kankan import programs
 from kankan.errors import PreviewError
 
+PS = "/bin/ps"
+LSOF = "/usr/sbin/lsof"
 # How long a group gets to end after TERM, and then after KILL.
 TERM_TIMEOUT = 10.0
 KILL_TIMEOUT = 5.0
@@ -65,12 +68,10 @@ def launch(
 
 def snapshot() -> list[Process]:
     """Every process on this Mac, without those that have ended but were not collected yet."""
-    result = subprocess.run(
-        ["/bin/ps", "-axo", "pid=,pgid=,uid=,rss=,stat=,lstart="],
+    result = programs.run(
+        [PS, "-axo", "pid=,pgid=,uid=,rss=,stat=,lstart="],
         # Start times are printed in the local language and time zone. Fix both.
         env={"LC_ALL": "C", "TZ": "UTC"},
-        capture_output=True,
-        text=True,
     )
     if result.returncode != 0:
         raise PreviewError(f"Can't list processes: {result.stderr.strip()}")
@@ -163,35 +164,13 @@ def _unproven(remaining: Sequence[Process], identity: Identity, worktree: Path) 
 def _working_folders(pids: Sequence[int]) -> dict[int, Path]:
     if not pids:
         return {}  # lsof would take an empty list for every process
-    result = subprocess.run(
-        ["/usr/sbin/lsof", "-w", "-a", "-d", "cwd", "-Fpn", "-p", ",".join(map(str, pids))],
-        env={"LC_CTYPE": "UTF-8"},  # otherwise it escapes other letters than ASCII
-        capture_output=True,
-        text=True,
-    )
-    folders = {}
-    pid = 0
-    # Fields come one to a line: p<pid>, fcwd, n<folder>.
-    for line in result.stdout.splitlines():
-        if line.startswith("p"):
-            pid = int(line[1:])
-        elif line.startswith("n"):
-            folders[pid] = Path(line[1:])
-    return folders
+    return {pid: Path(name) for pid, name in _lsof("-d", "cwd", "-p", ",".join(map(str, pids)))}
 
 
 def listeners(group: int) -> set[tuple[str, int]]:
     """Every address and TCP port that a process group listens on. `*` means all addresses."""
-    result = subprocess.run(
-        [
-            *("/usr/sbin/lsof", "-w", "-nP", "-a", "-g", str(group)),
-            *("-iTCP", "-sTCP:LISTEN", "-Fn"),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    # One field to a line: p<pid>, f<descriptor>, n<address>:<port>. IPv6 comes in brackets.
-    names = [line[1:] for line in result.stdout.splitlines() if line.startswith("n")]
+    # Written as <address>:<port>, with IPv6 in brackets.
+    names = [name for _, name in _lsof("-g", str(group), "-iTCP", "-sTCP:LISTEN")]
     pairs = [name.rpartition(":") for name in names]
     return {(address.strip("[]"), int(port)) for address, _, port in pairs}
 
@@ -203,18 +182,34 @@ def left_listening(port: int, moment: str, worktree: Path) -> list[int]:
     or, as daemons do, in the root folder. This is a hint for the user, never proof enough to
     signal anything.
     """
-    result = subprocess.run(
-        ["/usr/sbin/lsof", "-w", "-nP", "-a", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fp"],
-        capture_output=True,
-        text=True,
-    )
-    pids = {int(line[1:]) for line in result.stdout.splitlines() if line.startswith("p")}
+    pids = {pid for pid, _ in _lsof(f"-iTCP:{port}", "-sTCP:LISTEN")}
     new = [p.identity.pid for p in snapshot() if p.identity.started >= moment]
     return sorted(
         pid
         for pid, folder in _working_folders([pid for pid in new if pid in pids]).items()
         if folder == Path("/") or folder.is_relative_to(worktree)
     )
+
+
+def _lsof(*selection: str) -> list[tuple[int, str]]:
+    """The open files that match all of the selection: the PID and the file's name for each."""
+    result = programs.run(
+        [LSOF, "-w", "-nP", "-a", *selection, "-Fpn"],
+        env={"LC_CTYPE": "UTF-8"},  # otherwise it escapes other letters than ASCII
+    )
+    # It ends with 1 when it finds nothing, too, but then has nothing to say.
+    if result.returncode not in (0, 1) or (result.returncode == 1 and result.stderr.strip()):
+        reason = result.stderr.strip() or f"it ended with {result.returncode}"
+        raise PreviewError(f"Can't look up with lsof what processes use: {reason}")
+    files = []
+    pid = 0
+    # Fields come one to a line: p<pid>, f<descriptor>, n<name>.
+    for line in result.stdout.splitlines():
+        if line.startswith("p"):
+            pid = int(line[1:])
+        elif line.startswith("n"):
+            files.append((pid, line[1:]))
+    return files
 
 
 def _has_members(group: int) -> bool:

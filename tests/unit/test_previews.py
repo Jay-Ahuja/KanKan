@@ -5,7 +5,7 @@ import os
 import signal
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -413,3 +413,49 @@ def test_ids_are_readable_stable_and_unique() -> None:
     assert len(second) == len(first) + 1
     assert previews._new_id(replace(worktree, path=Path("/w/other")), set()) != first
     assert not previews._new_id(replace(worktree, repository_name="店"), set()).startswith("-")
+
+
+@pytest.mark.parametrize(("way", "reason"), [("fails", "unknown service"), ("hangs", "within 0.5")])
+def test_a_start_whose_listeners_cannot_be_checked_is_undone_and_says_why(
+    worktree: Path,
+    state: Path,
+    tailscale_config: Path,
+    servers: list[subprocess.Popen[bytes]],
+    misbehaving: Callable[[str, str], None],
+    way: str,
+    reason: str,
+) -> None:
+    misbehaving("lsof", way)
+    with pytest.raises(PreviewError) as failure:
+        previews.start(state)
+    [process] = servers  # it tried no other port
+    [row] = rows(state)
+    message = str(failure.value)
+    assert "Another program" not in message
+    assert f"Can't tell whether it left a server on port {row.port} in the background" in message
+    assert message.count(reason) == 2
+    assert "Last log lines:" in message
+    assert not running(worktree)
+    assert process.poll() is not None
+    assert row.state == "stopped"
+
+
+def test_a_cut_off_start_is_not_forgotten_while_lsof_cannot_tell(
+    worktree: Path,
+    state: Path,
+    unrecorded: int,
+    misbehaving: Callable[[str, str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
+    [before] = rows(state)
+    lsof = processes.LSOF
+    misbehaving("lsof", "fails")
+    for command in (["stop"], ["cleanup", "--dry-run"], ["cleanup"]):
+        assert main(command) == 1
+        assert "unknown service" in capsys.readouterr().err
+        assert rows(state) == [before]
+    monkeypatch.setattr(processes, "LSOF", lsof)
+    assert main(["stop"]) == 0
+    assert f"PID {unrecorded} listens" in capsys.readouterr().err

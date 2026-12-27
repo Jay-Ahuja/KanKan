@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from kankan import ports, processes
+from kankan import ports, processes, programs
 from kankan.registry import Preview, open_registry
 from tests.fixtures import tailscale
 from tests.fixtures.projects import add_worktree, make_repository, write_program
@@ -82,6 +82,31 @@ def interrupted_while_ending(monkeypatch: pytest.MonkeyPatch) -> Callable[[signa
         monkeypatch.setattr(processes, "end_group", interrupt_and_end)
 
     return plan
+
+
+@pytest.fixture
+def misbehaving(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str], None]:
+    """Make `lsof`, `ps` or `git` hang, end by a signal, or fail as the real lsof does."""
+    # Seen from lsof 4.91 on 2026-12-27, with a service name it doesn't know. It ends with 1 also
+    # when it finds nothing, but then says nothing.
+    ways = {
+        "fails": "echo 'lsof: unknown service nosuchname for tcp' >&2; exit 1",
+        "hangs": "exec /bin/sleep 5",
+        "is killed": "kill -KILL $$",
+    }
+
+    def replace(program: str, way: str) -> None:
+        path = tmp_path / "misbehaving" / program
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f"#!/bin/sh\n{ways[way]}\n")
+        path.chmod(0o755)
+        monkeypatch.setattr(programs, "TIMEOUT", 0.5)
+        if program == "git":
+            monkeypatch.setenv("PATH", f"{path.parent}:{os.environ['PATH']}")
+        else:
+            monkeypatch.setattr(processes, program.upper(), str(path))
+
+    return replace
 
 
 def rows(state: Path) -> list[Preview]:

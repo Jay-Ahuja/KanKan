@@ -5,6 +5,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from kankan import programs
 from kankan.errors import PreviewError
 
 REPOSITORY_VARIABLES = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"}
@@ -37,7 +38,8 @@ def worktree_at(path: Path) -> Worktree | None:
 def is_gone(path: Path) -> bool:
     """Whether a worktree was deleted, or Git no longer knows this folder as one.
 
-    Cleanup removes previews on this answer, so any failure that doesn't prove it means no.
+    Cleanup removes previews on this answer, so any failure that doesn't prove it means no. A Git
+    that is too slow raises TooSlowError: asking it anything more would take as long again.
     """
     try:
         path.stat()
@@ -103,12 +105,5 @@ def _git(folder: Path, *args: str) -> str | None:
 def _run(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
     # Git sets these for its hooks. They would make every folder look like the hook's worktree.
     env = {name: value for name, value in os.environ.items() if name not in REPOSITORY_VARIABLES}
-    try:
-        return subprocess.run(
-            ["git", "-C", str(folder), *args],
-            env=env | {"LC_ALL": "C"},  # is_gone reads the message
-            capture_output=True,
-            text=True,
-        )
-    except FileNotFoundError as error:
-        raise PreviewError("Can't find the git command. Check your PATH.") from error
+    # is_gone reads the message, so it must be in English.
+    return programs.run(["git", "-C", str(folder), *args], env | {"LC_ALL": "C"})

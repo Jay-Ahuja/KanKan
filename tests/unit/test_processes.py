@@ -1,4 +1,4 @@
-"""Real processes, `ps` and `lsof`: nothing here is faked."""
+"""Real processes, `ps` and `lsof`. Only one that hangs or fails is faked."""
 
 import contextlib
 import os
@@ -233,6 +233,55 @@ def test_listeners_are_those_of_the_whole_group_and_no_one_else(
         ("::1", third),
     }
     assert processes.listeners(other.group) == set()
+
+
+@pytest.mark.parametrize(
+    ("way", "reason"),
+    [("fails", "unknown service"), ("hangs", "within 0"), ("is killed", "ended with -9")],
+)
+def test_an_lsof_that_cannot_tell_is_never_taken_for_nothing_found(
+    launch: Launch,
+    tmp_path: Path,
+    misbehaving: Callable[[str, str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    way: str,
+    reason: str,
+) -> None:
+    identity, child = leave_child_behind(launch, tmp_path)
+    # The real one finds nothing here, which is no failure.
+    assert processes.listeners(identity.group) == set()
+    assert processes.left_listening(1, identity.started, tmp_path) == []
+    misbehaving("lsof", way)
+    with pytest.raises(PreviewError, match=reason):
+        processes.listeners(identity.group)
+    with pytest.raises(PreviewError, match=reason):
+        processes.left_listening(1, identity.started, tmp_path)
+    with pytest.raises(PreviewError, match=reason):
+        end_group(identity, tmp_path)
+    assert find(child) is not None
+    monkeypatch.undo()
+    assert end_group(identity, tmp_path) is True
+
+
+def test_a_ps_that_hangs_after_term_is_no_proof_that_the_server_ended(
+    launch: Launch,
+    tmp_path: Path,
+    misbehaving: Callable[[str, str], None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, identity = launch("trap '' TERM; echo up > up; /bin/sleep 60; /bin/sleep 60", tmp_path)
+    wait_for(tmp_path / "up")
+    send = processes._signal
+
+    def send_then_hang(group: int, number: signal.Signals) -> None:
+        send(group, number)
+        misbehaving("ps", "hangs")
+
+    monkeypatch.setattr(processes, "_signal", send_then_hang)
+    with pytest.raises(PreviewError, match="didn't answer within"):
+        end_group(identity, tmp_path)
+    monkeypatch.undo()
+    assert is_running(identity)
 
 
 def test_a_program_that_cannot_run_is_reported(tmp_path: Path) -> None:

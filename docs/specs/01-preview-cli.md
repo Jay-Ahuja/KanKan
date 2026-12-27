@@ -280,6 +280,7 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 74 | What is the tool called? | KanKan, from the Chinese 看看, chosen on 2026-12-27; it was `preview` until then. The command, `kankan.toml`, `KANKAN_STATE_DIR`, the markers and all folders have the new name. One managed server is still a preview. There is no `preview` alias and nothing is migrated, because it had never been installed. | user |
 | 75 | A start was killed after it launched its server and before it recorded the PID? | `stop`, `cleanup`, `start` and `restart` name the process that listens on the recorded port, by the rule of decision 54, and signal nothing, because it can't be proven ours (decision 17). `stop` says that the start was cut off, not that it had ended. | agent |
 | 76 | Does the cap's message suggest `cleanup` for a start that was cut off? | Yes, it names each one, because it takes up a place without a server on record. A start that is still in progress is only listed. | agent |
+| 77 | What if `ps`, `lsof`, `git` or `tailscale` hangs or fails? | Each gets 20 seconds. After that, or when it fails, nothing is taken as known: `start` undoes itself and says why, and `stop` and `cleanup` keep the record for another try. With a Git that hangs, `list` shows the last known branch and calls nothing orphaned. | user (review of 2026-12-27), details by agent |
 
 ## Open questions
 
