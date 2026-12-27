@@ -36,7 +36,10 @@ def add_preview(registry: Registry, **changes: Any) -> Preview:
 
 
 def seed(state_dir: Path) -> int:
-    """Add the sample previews. All are stopped: a running one would need a real process."""
+    """Add the sample previews. A running one would need a real process, so all are stopped.
+
+    `list` shows them as orphaned, because their worktrees don't exist.
+    """
     with open_registry(state_dir) as registry:
         if registry.all():
             raise PreviewError(f"{state_dir} already has previews. Seed a new folder instead.")

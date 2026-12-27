@@ -33,6 +33,7 @@ class Identity:
 class Process:
     identity: Identity
     user: int
+    memory: int  # resident, in bytes
 
 
 def launch(
@@ -41,7 +42,9 @@ def launch(
     """Start a server in its own session, so that it outlives this terminal."""
     try:
         log.parent.mkdir(mode=0o700, exist_ok=True)
-        descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND, 0o600)
+        # A new file, never an emptied one: whoever follows the log takes that for a trimmed one.
+        log.unlink(missing_ok=True)
+        descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_APPEND, 0o600)
     except OSError as error:
         raise PreviewError(f"Can't write the log {log}: {error.strerror}") from error
     try:
@@ -63,7 +66,7 @@ def launch(
 def snapshot() -> list[Process]:
     """Every process on this Mac, without those that have ended but were not collected yet."""
     result = subprocess.run(
-        ["/bin/ps", "-axo", "pid=,pgid=,uid=,stat=,lstart="],
+        ["/bin/ps", "-axo", "pid=,pgid=,uid=,rss=,stat=,lstart="],
         # Start times are printed in the local language and time zone. Fix both.
         env={"LC_ALL": "C", "TZ": "UTC"},
         capture_output=True,
@@ -73,28 +76,34 @@ def snapshot() -> list[Process]:
         raise PreviewError(f"Can't list processes: {result.stderr.strip()}")
     processes = []
     for line in result.stdout.splitlines():
-        pid, group, user, status, started = line.split(None, 4)
+        pid, group, user, kilobytes, status, started = line.split(None, 5)
         if status.startswith("Z"):
             continue
         moment = datetime.strptime(started.strip(), "%a %b %d %H:%M:%S %Y").replace(tzinfo=UTC)
-        processes.append(Process(Identity(int(pid), int(group), moment.isoformat()), int(user)))
+        identity = Identity(int(pid), int(group), moment.isoformat())
+        processes.append(Process(identity, int(user), int(kilobytes) * 1024))
     return processes
+
+
+def boot_time(processes: Sequence[Process]) -> str:
+    """When this Mac started, written like Identity.started: its first process is as old."""
+    return min(process.identity.started for process in processes)
 
 
 def find(pid: int) -> Identity | None:
     return next((p.identity for p in snapshot() if p.identity.pid == pid), None)
 
 
-def running() -> set[Identity]:
-    return {process.identity for process in snapshot()}
+def remains(identity: Identity, worktree: Path) -> bool:
+    """Whether a server's process group still has processes, all of them proven ours.
 
-
-def end_group(identity: Identity, worktree: Path) -> bool:
-    """End a server's whole process group. False if it had already ended.
-
-    Fails without signalling anything when processes remain that can't be proven ours.
+    Fails when some can't be proven ours.
     """
     processes = snapshot()
+    if identity.started < boot_time(processes):
+        # The Mac restarted since. Whoever has its numbers now is someone else, even in the
+        # same worktree.
+        return False
     main = next((p.identity for p in processes if p.identity.pid == identity.pid), None)
     if main is not None:
         if main != identity:
@@ -112,6 +121,16 @@ def end_group(identity: Identity, worktree: Path) -> bool:
                 f"belong to it, so they were left alone: {', '.join(map(str, unproven))}. "
                 "Check them, and end them yourself if they are yours."
             )
+    return True
+
+
+def end_group(identity: Identity, worktree: Path) -> bool:
+    """End a server's whole process group. False if it had already ended.
+
+    Fails without signalling anything when processes remain that can't be proven ours.
+    """
+    if not remains(identity, worktree):
+        return False
     # A group number can't be reused while the group has members, so KILL, which is only sent
     # while some remain, reaches the same group that TERM did.
     for number, timeout in ((signal.SIGTERM, TERM_TIMEOUT), (signal.SIGKILL, KILL_TIMEOUT)):

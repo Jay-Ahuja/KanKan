@@ -53,7 +53,9 @@ def test_start_url_list_and_stop_one_worktree(
     assert preview("url", cwd=worktree).stdout == f"{url}\n"
     assert json.loads(preview("url", "--json", cwd=worktree).stdout) == item
     row = preview("list").stdout.splitlines()[1].split()
-    assert row == [item["id"], "shop", "feature/cart", "running", str(port), url, str(worktree)]
+    assert row[:6] == [item["id"], "shop", "feature/cart", "running", str(port), url]
+    assert int(row[6]) > 0
+    assert row[7:] == ["MB", str(worktree)]
     [log] = (state / "logs").iterdir()
     assert "stand-in vite: starting" in log.read_text()
     assert (log.stat().st_mode & 0o777, log.parent.stat().st_mode & 0o777) == (0o600, 0o700)
@@ -202,7 +204,7 @@ def test_a_crashed_preview_is_reported_and_started_again(
     result = preview("url", cwd=worktree)
     assert result.returncode == 1
     assert "is crashed" in result.stderr
-    assert f"{first['id']}.log" in result.stderr
+    assert f"preview logs {first['id']}" in result.stderr
     assert json.loads(preview("start", "--json", cwd=worktree).stdout) == first
     # A second crash, cleared by stop instead.
     os.killpg(int((worktree / "server.pid").read_text()), signal.SIGKILL)

@@ -11,6 +11,8 @@ One meaning per term. Code, UI copy, tests and docs all use these words. The gri
 | stopped | Not running after `stop` or a reboot | Not crashed |
 | crashed | Its process ended without `stop` | Not stopped |
 | orphaned | Its worktree no longer exists | Avoid "stale" |
+| leftovers | What a crashed, rebooted or cut-off preview leaves: its Serve entry and child processes | Not an orphaned preview |
+| previous log | The log of the server before the current one | Not the current log, which `logs` shows |
 | app folder | The folder inside a worktree that the server runs in: its top, unless `dir` says otherwise | Not the worktree |
 | custom command | A start command from `--` or `preview.toml`, instead of a detected one | Avoid "script" |
 | settings | What `preview.toml` holds for one project | Not the machine settings in `~/.config/preview/config.toml` |

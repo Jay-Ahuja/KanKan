@@ -12,16 +12,17 @@ import signal
 import subprocess
 import time
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
-from preview import config, frameworks, locks, ports, processes, settings, tailscale
+from preview import config, frameworks, git, locks, logs, ports, processes, settings, tailscale
 from preview.errors import PreviewError
 from preview.frameworks import App
 from preview.git import Worktree, current_worktree, worktree_at
-from preview.processes import Identity
+from preview.processes import Identity, Process
 from preview.registry import Preview, Registry, open_registry
 
 LOG_LINES_ON_FAILURE = 20
@@ -117,14 +118,16 @@ def start(
     What is given here replaces the project's own settings.
     """
     worktree = current_worktree()
-    with open_registry(state_dir) as registry, _alone(registry, str(worktree.path)):
+    with open_registry(state_dir) as registry, alone(registry, str(worktree.path)):
         existing = registry.by_worktree(str(worktree.path))
         tailnet = tailscale.connected()
         # "starting" can only be left by a start that was killed: a live one holds the lock.
         if existing and status(existing) == "running":
             _restore_entry(registry, existing.port)
+            logs.trim(logs.of(state_dir, existing.id)[0])
             warnings = _ignored(worktree, existing, command, app_dir)
-            return Started(existing, tailnet.url(existing.port), True, warnings)
+            current = replace(existing, branch=worktree.branch)
+            return Started(current, tailnet.url(existing.port), True, warnings)
         _require_room(registry, worktree)
         plan = _plan(worktree, None, command, app_dir, ready_timeout)
         return _bring_up(registry, worktree, plan, existing, tailnet)
@@ -151,7 +154,7 @@ def restart(state_dir: Path, preview_id: str | None = None) -> Started:
     """Stop a preview, then start it with the same command. Stops nothing if that can't work."""
     with open_registry(state_dir) as registry:
         path = _worktree_path(registry, preview_id)
-        with _alone(registry, path):
+        with alone(registry, path):
             existing = registry.by_worktree(path)
             if existing is None:
                 raise PreviewError("This worktree has no preview. Run `preview start`.")
@@ -178,13 +181,13 @@ def stop(state_dir: Path, preview_id: str | None = None) -> Stopped | None:
     """Stop a preview. None if the current worktree has none."""
     with open_registry(state_dir) as registry:
         path = _worktree_path(registry, preview_id)
-        with _alone(registry, path):
+        with alone(registry, path):
             preview = registry.by_worktree(path)
             if preview is None:
                 return None
             if preview.state == "stopped":
                 return Stopped(preview, "stopped")
-            ended, warning = _end(registry, preview)
+            ended, warning = end(registry, preview)
             return Stopped(preview, "running" if ended else "crashed", warning)
 
 
@@ -193,26 +196,76 @@ def find(state_dir: Path, preview_id: str | None = None) -> Preview | None:
         return _find(registry, preview_id)
 
 
-def status(preview: Preview) -> str:
-    """starting, running, stopped or crashed. Crashed is worked out, never stored."""
-    [(_, now)] = statuses([preview])
-    return now
+@dataclass(frozen=True)
+class Seen:
+    """A preview as it is now, next to what the registry says."""
+
+    preview: Preview
+    status: str  # starting, running, stopped, crashed or orphaned
+    branch: str
+    memory: int | None  # of its whole process group, in bytes. None without a main process
 
 
-def statuses(previews: Iterable[Preview]) -> list[tuple[Preview, str]]:
-    """Each preview with its status, from a single look at the processes on this Mac."""
-    alive = processes.running()
+def look(previews: Sequence[Preview]) -> list[Seen]:
+    """Look once at the processes on this Mac, and at each preview's worktree."""
+    now = processes.snapshot()
+    alive = _alive(previews, now)
+    # Each worktree takes a few runs of Git. Together they stay well under a second.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        branches = list(pool.map(_current_branch, previews))
     return [
-        (
+        Seen(
             preview,
-            preview.state if preview.pid is None or _identity(preview) in alive else "crashed",
+            "orphaned" if branch is None else state,
+            branch or preview.branch,
+            sum(p.memory for p in now if p.identity.group == preview.process_group)
+            if preview.id in alive
+            else None,
         )
-        for preview in previews
+        for preview, state, branch in zip(previews, _states(previews, now), branches, strict=True)
     ]
 
 
-def log_path(state_dir: Path, preview: Preview) -> Path:
-    return state_dir / "logs" / f"{preview.id}.log"
+def status(preview: Preview) -> str:
+    [seen] = look([preview])
+    return seen.status
+
+
+def _current_branch(preview: Preview) -> str | None:
+    """None if its worktree is gone."""
+    path = Path(preview.worktree)
+    return None if git.is_gone(path) else git.branch_at(path) or preview.branch
+
+
+def _alive(previews: Iterable[Preview], now: Iterable[Process]) -> set[str]:
+    """The IDs of the previews whose main process runs."""
+    identities = {process.identity for process in now}
+    return {preview.id for preview in previews if _identity(preview) in identities}
+
+
+def _states(previews: Sequence[Preview], now: Sequence[Process]) -> list[str]:
+    """Each preview's status, except that an orphaned one isn't recognised."""
+    alive = _alive(previews, now)
+    booted = processes.boot_time(now)
+
+    def state(preview: Preview) -> str:
+        identity = _identity(preview)
+        if identity is None or preview.id in alive:
+            return preview.state
+        # A restart of the Mac ends every server, which is no crash.
+        return "stopped" if identity.started < booted else "crashed"
+
+    return [state(preview) for preview in previews]
+
+
+def secrets(preview: Preview) -> frozenset[str]:
+    """The env file values that nothing printed about a preview may show."""
+    worktree = Path(preview.worktree)
+    if git.is_gone(worktree):
+        raise PreviewError(f"Its worktree {worktree} is gone, and its settings with it.")
+    return settings.environment(
+        worktree, Path(preview.repository_path), settings.load(worktree)
+    ).secrets
 
 
 def _find(registry: Registry, preview_id: str | None) -> Preview | None:
@@ -229,7 +282,7 @@ def _worktree_path(registry: Registry, preview_id: str | None) -> str:
     return preview.worktree
 
 
-def _alone(registry: Registry, worktree: str) -> AbstractContextManager[None]:
+def alone(registry: Registry, worktree: str) -> AbstractContextManager[None]:
     """Let one command at a time change a worktree's preview. Read its record only inside."""
     name = hashlib.sha256(worktree.encode()).hexdigest()
     waiting = f"Waiting for another preview command for {worktree} to finish."
@@ -247,17 +300,21 @@ def _changing_serve(registry: Registry) -> AbstractContextManager[None]:
 def _require_room(registry: Registry, worktree: Worktree) -> None:
     """Fail if the cap leaves no room for this worktree's preview."""
     cap = config.max_running()
+    others = [preview for preview in registry.all() if preview.worktree != str(worktree.path)]
     active = [
-        (preview, now)
-        for preview, now in statuses(registry.all())
-        if preview.worktree != str(worktree.path) and now in ("starting", "running")
+        preview
+        for preview, state in zip(others, _states(others, processes.snapshot()), strict=True)
+        if state in ("starting", "running")
     ]
     if len(active) >= cap:
+        seen = look(active)
         lines = [
             f"The cap on running previews ({cap}) is reached. Stop one that isn't needed with "
             f"`preview stop <id>`. The cap is max_running in {config.path()}. Running now:",
-            *(f"  {preview.id}  {now}  {preview.worktree}" for preview, now in active),
+            *(f"  {one.preview.id}  {one.status}  {one.preview.worktree}" for one in seen),
         ]
+        if any(one.status == "orphaned" for one in seen):
+            lines.append("To stop the orphaned ones, run `preview cleanup`.")
         raise PreviewError("\n".join(lines))
 
 
@@ -293,9 +350,12 @@ def _bring_up(
     try:
         if existing and existing.state != "stopped":
             # As "starting" it keeps its place under the cap until the new server is recorded.
-            _, left_alone = _end(registry, existing, then="starting")
+            _, left_alone = end(registry, existing, then="starting")
         while True:
             preview = _reserve(registry, worktree, plan.app, existing, tailnet)
+            if retries == PORT_RETRIES:
+                # Once for all tries: the previous log is that of the previous start.
+                logs.rotate(registry.state_dir, preview.id)
             try:
                 preview, blocked = _launch(registry, preview, plan, tailnet)
                 warnings = tuple(warning for warning in (left_alone, blocked) if warning)
@@ -372,7 +432,7 @@ def _launch(
     Returns the running preview, and a warning. Raises PortTaken if the undo worked and another
     program turns out to use the port.
     """
-    log = log_path(registry.state_dir, preview)
+    log, _ = logs.of(registry.state_dir, preview.id)
     # Not str.format: a command may contain other braces.
     command = [
         part.replace("{host}", ports.HOST).replace("{port}", str(preview.port))
@@ -418,7 +478,7 @@ def _launch(
             with _uninterrupted():
                 if process and preview.pid is None and process.returncode is None:
                     _kill_unrecorded(process)
-                _end(registry, preview)
+                end(registry, preview)
         except PreviewError as undo_error:
             problems.append(f"Undoing the start failed too. {undo_error}")
             error.add_note(problems[-1])
@@ -474,7 +534,7 @@ def _kill_unrecorded(process: subprocess.Popen[bytes]) -> int:
 
 
 @_uninterrupted()
-def _end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bool, str | None]:
+def end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bool, str | None]:
     """End a preview's processes, remove its Serve entry and record the state `then`.
 
     Returns whether it was still running, and a warning. If either part fails, the record stays as
@@ -500,6 +560,13 @@ def _end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[b
         raise PreviewError("\n".join(problems))
     registry.save(replace(_as_stopped(preview), state=then))
     return ended, warning
+
+
+def check_end(_registry: Registry, preview: Preview) -> tuple[bool, str | None]:
+    """What `end` would return, or a reason why it would fail. Changes nothing."""
+    identity = _identity(preview)
+    left = identity is not None and processes.remains(identity, Path(preview.worktree))
+    return left, tailscale.foreign_entry(tailscale.serve_config(), preview.port)
 
 
 def _as_stopped(preview: Preview) -> Preview:

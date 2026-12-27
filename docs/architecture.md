@@ -1,6 +1,6 @@
 # Architecture
 
-Status: milestones 1 to 3 of docs/specs/01-preview-cli.md are built: `start`, `url`, `stop`, `restart` and a basic `list`, for all listed frameworks and custom commands, safe for many agents at once.
+Status: milestones 1 to 4 of docs/specs/01-preview-cli.md are built: every command, for all listed frameworks and custom commands, safe for many agents at once. The installer is left.
 
 ## Preferred default stack
 
@@ -15,7 +15,7 @@ Example: Next.js (App Router) + TypeScript + Tailwind + shadcn/ui, Postgres via 
 
 ## Structure
 
-- `src/preview/`: the CLI. `cli.py` parses arguments and prints; `previews.py` starts, finds, restarts and stops previews, using `git.py` (current worktree), `settings.py` (`preview.toml`, env files, masking their values), `frameworks.py` (which command, and what must be installed first), `ports.py` (free port), `processes.py` (launch, proof of identity, who listens, signals: the only place that signals recorded processes) and `tailscale.py` (every `tailscale` call); `locks.py` makes commands wait for each other; `config.py` reads the machine settings (the cap); `registry.py` owns the SQLite file and its migrations; `paths.py` finds the state folder; `PreviewError` in `errors.py` is any failure shown to the user.
+- `src/preview/`: the CLI. `cli.py` parses arguments and prints; `previews.py` starts, finds, restarts and stops previews, using `git.py` (current worktree), `settings.py` (`preview.toml`, env files, masking their values), `frameworks.py` (which command, and what must be installed first), `ports.py` (free port), `processes.py` (launch, proof of identity, who listens, signals: the only place that signals recorded processes) and `tailscale.py` (every `tailscale` call), and works out their status; `logs.py` reads, follows, rotates and trims logs; `cleanup.py` removes orphaned previews, leftovers and logs of no preview; `locks.py` makes commands wait for each other; `config.py` reads the machine settings (the cap); `registry.py` owns the SQLite file and its migrations; `paths.py` finds the state folder; `PreviewError` in `errors.py` is any failure shown to the user.
 - `scripts/`: `build.py` makes the runnable copy in `dist/`; `seed.py` adds sample previews and holds `add_preview`, which tests use.
 - `tests/unit/`: in-process tests. `tests/e2e/`: runs `dist/bin/preview`. `tests/live/`: real Tailscale, only with `make live`.
 - `tests/fixtures/`: `tailscale.py`, the stand-in `tailscale`, which answers only commands whose real output has been read; `vite.py`, a stand-in dev server for Vite, Next.js and custom commands; `projects.py`, temporary repositories and worktrees.
@@ -32,9 +32,11 @@ Three things keep commands that run at the same moment apart, always taken in th
 
 macOS drops a lock when its command ends, even when it is killed. So a record that says `starting` while its lock is free was left by a killed start, and the next `start` replaces it.
 
+Statuses are worked out when read (`look` in `previews.py`), from one `ps` and a few runs of `git` per worktree. `cleanup` picks its candidates from that, then takes each one's lock and looks again before it acts. Logs of no preview are deleted inside a registry transaction, because a start records its preview before it creates the log.
+
 Before anything is stopped or reserved, `start` and `restart` make a plan (`_plan` in `previews.py`): `preview.toml`, the app folder, the variables, the command and whether its program and dependencies are there. `restart` takes the command and folder from the registry and reads the rest again.
 
-`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers, `lsof` shows that its process group listens on that port and on loopback addresses only, and the Serve entry exists. If anything still uses the port after a failed start was undone, that is another program, and up to three more ports are tried; unless it started after our launch and works in the worktree or in `/`, because then it is probably our own server gone to the background, which is only reported. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder. These signals wait while a server is being ended, so a second one can't cut off the undo. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
+`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers, `lsof` shows that its process group listens on that port and on loopback addresses only, and the Serve entry exists. If anything still uses the port after a failed start was undone, that is another program, and up to three more ports are tried; unless it started after our launch and works in the worktree or in `/`, because then it is probably our own server gone to the background, which is only reported. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder; each start first renames the last one to `<id>.previous.log`. A new server always gets a new file, and trimming shortens the same file: that is how `logs -f` tells them apart. These signals wait while a server is being ended, so a second one can't cut off the undo. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
 
 ## Gotchas
 
@@ -58,6 +60,10 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - `lsof -p ""` lists every process instead of none.
 - `str.format` fails on a command with other braces, such as JSON. `_launch` replaces `{port}` and `{host}` only.
 - The exceptions of `UnicodeDecodeError` and the like quote what they couldn't read. `settings.py` raises `from None` for env files.
+- Git sets `GIT_DIR` and `GIT_WORK_TREE` for its hooks and aliases, and then every folder looks like that one worktree. `git.py` removes them.
+- `git rev-parse` ends with 128 for a folder that is no worktree and for a config it can't read. Only the message tells them apart, so `git.py` sets `LC_ALL=C`.
+- `lsof` still gives the old path of a working folder that was deleted, so children of an orphaned preview can be proven ours.
+- Python's stdout follows the locale, and without one it can refuse arrows and the like, which dev servers print. `logs` writes UTF-8 bytes itself.
 
 ## Assumptions
 
@@ -76,7 +82,11 @@ True today, will break later. /callista:handoff raises these when the next step 
 - A framework's own files can still load variables: Next.js, Vite and Create React App read `.env` files in the worktree by themselves. `preview` neither sees nor masks those values.
 - The Serve lock only covers `preview` commands. Someone else running `tailscale serve` in the moment between our check and our change isn't seen. Untested.
 - A start killed with KILL between recording the port and recording the PID leaves a `starting` record without a process. It counts towards the cap until that worktree's next `start`, `restart` or `stop`. Its server, if already launched, is unknown to the registry.
-- After a reboot `list` says crashed, not stopped, and a deleted worktree isn't marked orphaned. Breaks at: milestone 4.
+- That such a record says `starting` until then, also after a reboot. `cleanup` clears it too; one whose server was recorded and still runs is left to `stop`.
+- The start time of the oldest process is that of the last boot. Breaks at: a clock set far ahead after a crash, which makes `list` say stopped instead of crashed, and `stop` and `cleanup` miss children left behind.
+- A worktree on a drive that isn't connected counts as orphaned, so `cleanup` removes its preview and logs. Breaks at: worktrees on external drives.
+- `logs` masks what the env files hold now. A value that was changed since the server started, or an env file no longer named in `preview.toml`, isn't recognised in older lines. Breaks at: a replaced key that a log still shows.
+- Only `start` and `cleanup` keep logs within their limit, because nothing of `preview` runs in between. A server that writes a lot can exceed it until then. Trimming loses what the server writes between the last copy and the cut. Breaks at: a server that fills the disk.
 - macOS doesn't give a PID to a new process while a group with that number still has members. From knowledge of its source, not tested. `processes.py` relies on it to send KILL to the same group as TERM.
 - This Mac's Tailscale name doesn't change while a preview has a Serve entry. `is_ours` accepts any name, but `serve ... off` probably acts on the current one, so `stop` could keep failing. Untested. Breaks at: renaming the Mac or the tailnet.
 - Entries of a `tailscale serve` running in the foreground are probably stored outside the top-level `TCP` and `Web`, so only the port check on the Tailscale address would notice them. Untested.

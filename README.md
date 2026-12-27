@@ -4,17 +4,23 @@
 
 A command-line tool for an always-on Mac. Coding agents working in separate Git worktrees use it to start dev servers and get back an HTTPS link that only devices on your Tailscale network can open.
 
-**Status:** early. There is no installer, `logs` or `cleanup` yet. The plan is in [docs/specs/01-preview-cli.md](docs/specs/01-preview-cli.md).
+**Status:** early. There is no installer yet. The plan is in [docs/specs/01-preview-cli.md](docs/specs/01-preview-cli.md).
 
 | Command | What it does |
 | ------- | ------------ |
 | `preview start` | Starts this worktree's dev server and prints its URL |
 | `preview url [id]` | Prints the URL of a running preview |
-| `preview list` | Shows every preview |
+| `preview list` | Shows every preview, with its status and memory |
+| `preview logs [id]` | Shows the last 100 lines of its server's output; `-n 20` changes the number, `-f` follows |
 | `preview stop [id]` | Stops this worktree's preview, or the one with this ID |
 | `preview restart [id]` | Stops it, then starts it with the same command |
+| `preview cleanup` | Removes previews whose worktree is gone, and what crashed ones left behind; `--dry-run` only prints it |
 
-`start`, `url` and `list` take `--json`.
+`start`, `url` and `list` take `--json`. Memory is in bytes there.
+
+A preview is `running`, `starting`, `stopped`, `crashed` (its server ended by itself) or `orphaned` (its worktree is gone). After a restart of the Mac all are stopped, until `preview start`.
+
+Logs are in `~/.local/state/preview/logs`: the current one of each preview and, as `<id>.previous.log`, the one before. `start` and `cleanup` cut a log over 20 MB down to its last 10 MB.
 
 ## Projects
 
@@ -33,7 +39,7 @@ ready_path = "/health"       # any answer from here means the server is ready
 ready_timeout = 90           # seconds; 60 by default
 ```
 
-- Values from env files go to the server only. They are never stored, and are replaced by `***` in the log lines that a failed start prints. The server's own log is left as it is.
+- Values from env files go to the server only. They are never stored, and are replaced by `***` in the log lines that `logs` and a failed start print. The log file itself is left as it is.
 - Values are used as written: `${OTHER}` isn't replaced.
 - From high to low, these win: `PORT` and `HOST` from `preview`, `env`, env files in the worktree, env files in the main checkout, the shell's environment.
 - `restart` keeps the command and folder that `start` used, and reads the other settings again.

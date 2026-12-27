@@ -100,6 +100,9 @@ class Registry:
             astuple(preview),
         )
 
+    def delete(self, preview_id: str) -> None:
+        self._connection.execute("DELETE FROM previews WHERE id = ?", (preview_id,))
+
 
 @contextmanager
 def open_registry(state_dir: Path) -> Iterator[Registry]:

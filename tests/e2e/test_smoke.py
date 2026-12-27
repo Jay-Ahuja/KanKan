@@ -15,23 +15,20 @@ def test_version_and_help_work(preview: Run) -> None:
     assert "show every preview" in result.stdout
 
 
-def test_list_shows_a_preview_added_after_the_first_look(preview: Run, state: Path) -> None:
+def test_list_shows_a_preview_added_after_the_first_look(
+    preview: Run, state: Path, worktree: Path
+) -> None:
     before = preview("list")
     assert (before.returncode, before.stdout) == (0, "No previews.\n")
     with open_registry(state) as registry:
-        added = add_preview(registry, branch="feature/long-branch-name", port=3456)
+        added = add_preview(registry, worktree=str(worktree), port=3456)
     after = preview("list")
     assert after.returncode == 0
     header, row = after.stdout.splitlines()
-    assert header.split() == ["ID", "REPOSITORY", "BRANCH", "STATUS", "PORT", "URL", "WORKTREE"]
+    columns = ["ID", "REPOSITORY", "BRANCH", "STATUS", "PORT", "URL", "MEMORY", "WORKTREE"]
+    assert header.split() == columns
     assert row.split() == [
-        added.id,
-        "shop",
-        "feature/long-branch-name",
-        "stopped",
-        "3456",
-        "-",
-        added.worktree,
+        *(added.id, "shop", "feature/cart", "stopped", "3456", "-", "-", str(worktree)),
     ]
 
 

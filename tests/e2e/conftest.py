@@ -76,6 +76,8 @@ def alive(worktree: Path, name: str) -> bool:
 
 
 def only_preview(preview: Run) -> dict[str, object]:
+    """What `list` says about the only preview, without its memory: that keeps changing."""
     [item] = json.loads(preview("list", "--json").stdout)
     assert isinstance(item, dict)
+    del item["memory"]
     return item

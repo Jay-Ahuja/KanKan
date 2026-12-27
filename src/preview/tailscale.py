@@ -84,10 +84,17 @@ def remove_entry(port: int) -> str | None:
     config = serve_config()
     if port not in config.ports():
         return None
-    if not config.is_ours(port):
-        return f"The Serve entry on port {port} was changed by someone else, so it was left alone."
+    if warning := foreign_entry(config, port):
+        return warning
     _run("serve", f"--https={port}", "off")
     return None
+
+
+def foreign_entry(config: ServeConfig, port: int) -> str | None:
+    """A warning if the port has a Serve entry that isn't ours, and so has to stay."""
+    if port not in config.ports() or config.is_ours(port):
+        return None
+    return f"The Serve entry on port {port} was changed by someone else, so it was left alone."
 
 
 def _target(port: int) -> str:

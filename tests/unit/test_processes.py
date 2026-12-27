@@ -3,6 +3,7 @@
 import contextlib
 import os
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -22,7 +23,7 @@ Launch = Callable[[str, Path], tuple[subprocess.Popen[bytes], Identity]]
 
 
 def is_running(identity: Identity) -> bool:
-    return identity in processes.running()
+    return identity in {process.identity for process in processes.snapshot()}
 
 
 @pytest.fixture
@@ -116,6 +117,29 @@ def test_children_left_behind_in_the_worktree_are_ended(launch: Launch, tmp_path
     worktree = tmp_path / "wörktree"
     worktree.mkdir()
     identity, child = leave_child_behind(launch, worktree)
+    assert end_group(identity, worktree) is True
+    assert find(child) is None
+
+
+def test_after_a_restart_of_the_mac_a_group_with_the_same_number_is_someone_elses(
+    launch: Launch, tmp_path: Path
+) -> None:
+    # Everything decision 24 asks for is true of this child, except that its group is a new one.
+    identity, child = leave_child_behind(launch, tmp_path)
+    before_the_restart = replace(identity, started="2020-01-01T00:00:00+00:00")
+    assert end_group(before_the_restart, tmp_path) is False
+    assert find(child) is not None
+    assert end_group(identity, tmp_path) is True
+    assert find(child) is None
+
+
+def test_children_whose_worktree_was_deleted_can_still_be_ended(
+    launch: Launch, tmp_path: Path
+) -> None:
+    worktree = tmp_path.resolve() / "worktree"
+    worktree.mkdir()
+    identity, child = leave_child_behind(launch, worktree)
+    shutil.rmtree(worktree)
     assert end_group(identity, worktree) is True
     assert find(child) is None
 

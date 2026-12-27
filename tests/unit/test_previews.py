@@ -83,7 +83,8 @@ def test_stop_never_signals_a_reused_pid(
             state="running",
             pid=bystander.pid,
             process_group=bystander.pid,
-            process_started="2026-01-01T09:00:00+00:00",
+            # Another time than the bystander's, and after this Mac's last restart.
+            process_started="2099-01-01T09:00:00+00:00",
         )
     assert previews.status(saved) == "crashed"
     stopped = previews.stop(state)

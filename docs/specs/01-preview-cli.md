@@ -262,6 +262,14 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 56 | Does a server open a browser on the Mac? | No: `BROWSER=none`, unless the project's settings say otherwise. | agent (unattended) |
 | 57 | May the live tests install react-scripts? | Yes, 5.0.1, in temporary sample apps only. Milestone 3 isn't done until a live test has started a real Create React App project and opened it through its URL. | user |
 | 58 | What does the `proxy` failure (decision 28) say is wrong? | That Create React App can't start on 127.0.0.1, not that it refuses the hostname: the live test showed that react-scripts 5.0.1 ends at once. The `env` line is the same. | agent (unattended) |
+| 59 | How is a rebooted preview told from a crashed one? | Its process started before the oldest process on this Mac did. After a reboot nothing with its old PID or group number counts as ours, not even in its worktree. | agent (unattended) |
+| 60 | When is a worktree orphaned? | Its folder is gone, or Git says that the folder isn't (the top of) a worktree. Any other failure of Git or the file system doesn't count, because `cleanup` acts on the answer. Orphaned goes before every other status, also when the server still runs; such a server counts towards the cap. | agent (unattended) |
+| 61 | What is a preview's memory? | The resident memory of its whole process group; `list --json` gives bytes. Only `list` shows it. Nothing without a main process. | agent (unattended) |
+| 62 | What does `cleanup` do with a crashed or rebooted preview? | The same as `stop`: end children that are proven ours, remove the Serve entry, record it as stopped. The preview and its logs stay. Also for a start that was killed before it had a process. | agent (unattended) |
+| 63 | What if `cleanup` can't finish one preview? | It goes on with the others, reports the problem and exits with 1. That record stays for the next try. `--dry-run` reports processes that can't be proven ours in the same way. | agent (unattended) |
+| 64 | What is a log over 20 MB trimmed to? | Its last 10 MB, from the start of a line, in the same file, because a running server keeps it open. `start` trims also when it finds the preview running. | agent (unattended) |
+| 65 | Does `logs` show env file values? | No, they are masked as in decision 47. If the env files can't be read, or the worktree is gone, `logs` fails and names the log file instead. | agent (unattended) |
+| 66 | What does `logs -f` do when the server is restarted or ends? | It goes on with the new server's log, until Ctrl-C, which is a success. A line is printed once it is whole. `logs` shows the current log; the previous one is a file next to it. | agent (unattended) |
 
 ## Open questions
 

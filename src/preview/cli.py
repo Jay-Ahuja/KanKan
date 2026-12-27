@@ -2,12 +2,13 @@
 
 import argparse
 import json
+import os
 import signal
 import sys
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 
-from preview import __version__, previews, tailscale
+from preview import __version__, cleanup, logs, previews, tailscale
 from preview.errors import PreviewError
 from preview.paths import state_dir
 from preview.registry import Preview, open_registry
@@ -38,6 +39,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _list(args.json)
         if args.command == "url":
             return _url(args.id, args.json)
+        if args.command == "logs":
+            return _logs(args.id, args.lines, args.follow)
+        if args.command == "cleanup":
+            return _cleanup(args.dry_run)
         parser.print_help()
         return 0
     except PreviewError as error:
@@ -94,18 +99,38 @@ def _parser() -> argparse.ArgumentParser:
     restart = commands.add_parser("restart", help="stop it, then start it with the same command")
     url = commands.add_parser("url", help="print the URL of this worktree's preview")
     listing = commands.add_parser("list", help="show every preview")
-    for command in (stop, restart, url):
+    logs_ = commands.add_parser("logs", help="show the output of this worktree's server")
+    logs_.add_argument(
+        *("-n", "--lines"), type=_line_count, default=100, metavar="N", help="how many (100)"
+    )
+    logs_.add_argument(
+        *("-f", "--follow"), action="store_true", help="go on with new lines until Ctrl-C"
+    )
+    cleaning = commands.add_parser(
+        "cleanup", help="remove previews whose worktree is gone, and what crashed ones left"
+    )
+    cleaning.add_argument(
+        "--dry-run", action="store_true", help="print what it would do, and do nothing"
+    )
+    for command in (stop, restart, url, logs_):
         command.add_argument("id", nargs="?", help="act on this preview instead")
     for command in (start, url, listing):
         command.add_argument("--json", action="store_true", help="print JSON")
     return parser
 
 
+def _line_count(text: str) -> int:
+    if not text.isdecimal():
+        raise argparse.ArgumentTypeError(f"{text} is not a number of lines")
+    return int(text)
+
+
 def _start(as_json: bool, server_command: Sequence[str] | None, app_dir: str | None) -> int:
     with _signals_as_interrupts():
         started = previews.start(state_dir(), server_command, app_dir)
     if as_json:
-        print(json.dumps(_details(started.preview, "running", started.url)))
+        branch = started.preview.branch
+        print(json.dumps(_details(started.preview, "running", started.url, branch)))
     else:
         _print_started(started)
     _print_warnings(started.warnings)
@@ -147,23 +172,81 @@ def _stop(preview_id: str | None) -> int:
 
 
 def _url(preview_id: str | None, as_json: bool) -> int:
+    preview = _find(preview_id)
+    [seen] = previews.look([preview])
+    if seen.status == "orphaned":
+        raise PreviewError(
+            f"{preview.id} is orphaned: its worktree {preview.worktree} is gone. "
+            "Run `preview cleanup` to remove it."
+        )
+    if seen.status != "running":
+        # First the log: `logs` shows that of the latest start only.
+        hint = f" To see why, run `preview logs {preview.id}`." if seen.status == "crashed" else ""
+        raise PreviewError(
+            f"{preview.id} is {seen.status}.{hint} Run `preview start` in its worktree."
+        )
+    url = tailscale.tailnet().url(preview.port)
+    print(json.dumps(_details(preview, seen.status, url, seen.branch)) if as_json else url)
+    return 0
+
+
+def _find(preview_id: str | None) -> Preview:
     preview = previews.find(state_dir(), preview_id)
     if preview is None:
         raise PreviewError("This worktree has no preview. Run `preview start`.")
-    status = previews.status(preview)
-    if status != "running":
-        log = previews.log_path(state_dir(), preview)
-        hint = f" Its log: {log}" if status == "crashed" else ""
-        raise PreviewError(f"{preview.id} is {status}. Run `preview start` in its worktree.{hint}")
-    url = tailscale.tailnet().url(preview.port)
-    print(json.dumps(_details(preview, status, url)) if as_json else url)
+    return preview
+
+
+def _logs(preview_id: str | None, count: int, follow: bool) -> int:
+    preview = _find(preview_id)
+    log, _ = logs.of(state_dir(), preview.id)
+
+    def secrets() -> frozenset[str]:
+        try:
+            return previews.secrets(preview)
+        except PreviewError as error:
+            raise PreviewError(
+                f"Can't show the log of {preview.id}, because values from its env files could "
+                f"not be hidden in it. {error}\nThe log, with any such values: {log}"
+            ) from error
+
+    if secrets():
+        print(
+            f"preview: *** stands for values from env files. The log with those values: {log}",
+            file=sys.stderr,
+        )
+    # As UTF-8 whatever the terminal's settings are: servers print arrows and the like.
+    output = sys.stdout.buffer
+    try:
+        for text in logs.read(log, count, follow, secrets):
+            output.write(f"{text}\n".encode())
+            output.flush()
+    except KeyboardInterrupt:
+        if not follow:
+            raise
+        # The usual way to stop following.
+    except BrokenPipeError:
+        # Whoever read this, such as `head`, has enough. Python would fail again at its exit.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
     return 0
+
+
+def _cleanup(dry_run: bool) -> int:
+    report = cleanup.cleanup(state_dir(), dry_run)
+    for line in report.done:
+        print(line)
+    if not report.done and not report.problems:
+        print("Nothing to clean up.")
+    _print_warnings(report.warnings)
+    for problem in report.problems:
+        print(f"preview: {problem}", file=sys.stderr)
+    return 1 if report.problems else 0
 
 
 def _list(as_json: bool) -> int:
     with open_registry(state_dir()) as registry:
-        items = previews.statuses(registry.all())
-    running = [preview for preview, status in items if status == "running"]
+        items = previews.look(registry.all())
+    running = [seen.preview for seen in items if seen.status == "running"]
     urls = {}
     try:
         tailnet = tailscale.tailnet() if running else None
@@ -171,22 +254,31 @@ def _list(as_json: bool) -> int:
     except PreviewError as error:
         # The list is still useful without URLs.
         print(f"preview: warning: No URLs shown. {error}", file=sys.stderr)
-    details = [_details(preview, status, urls.get(preview.id)) for preview, status in items]
+    details = []
+    for seen in items:
+        item = _details(seen.preview, seen.status, urls.get(seen.preview.id), seen.branch)
+        worktree = item.pop("worktree")
+        details.append(item | {"memory": seen.memory, "worktree": worktree})
     if as_json:
         print(json.dumps(details))
     elif details:
+        for item in details:
+            if isinstance(item["memory"], int):
+                item["memory"] = f"{item['memory'] / 1024**2:.0f} MB"
         print(_table(details))
     else:
         print("No previews.")
     return 0
 
 
-def _details(preview: Preview, status: str, url: str | None) -> dict[str, str | int | None]:
+def _details(
+    preview: Preview, status: str, url: str | None, branch: str
+) -> dict[str, str | int | None]:
     """What the commands show of a preview, in the order of the list's columns."""
     return {
         "id": preview.id,
         "repository": preview.repository_name,
-        "branch": preview.branch,
+        "branch": branch,
         "status": status,
         "port": preview.port,
         "url": url,

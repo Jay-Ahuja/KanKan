@@ -103,7 +103,7 @@ def test_env_file_values_reach_only_the_server(
     assert "can't connect with ***" in outputs[-1][2]
     assert secret not in str(outputs)
     # The server's own log is left as the server wrote it.
-    [log] = (state / "logs").iterdir()
+    [log] = [path for path in (state / "logs").iterdir() if "previous" not in path.name]
     assert secret in log.read_text()
     assert f"The whole log, with those values: {log}" in outputs[-1][2]
     with sqlite3.connect(state / FILE_NAME) as connection:

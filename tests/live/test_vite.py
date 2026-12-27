@@ -44,6 +44,7 @@ def test_a_vite_worktree_is_reachable_until_it_is_stopped(
     )
     [item] = json.loads(preview(worktree, "list", "--json").stdout)
     assert item["status"] == "running", started.stdout
+    assert item.pop("memory") > 0  # start doesn't print it
     url = item["url"]
     assert url in started.stdout
     assert preview(worktree, "url").stdout == f"{url}\n"
