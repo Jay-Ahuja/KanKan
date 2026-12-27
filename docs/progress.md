@@ -32,14 +32,14 @@ The small ones from the review of the whole branch are fixed. One is left as it 
 
 All milestones of the spec are built, and the checks by hand are done: on 2026-12-27 Codex asked to run `kankan` outside its sandbox, and the iPhone and the MacBook each opened a preview.
 
-Run: `/callista:architecture-review`. It hasn't run yet, and only the user starts it.
+The user picks from docs/reviews/architecture-2026-12-27.md. Suggested first: `/callista:build refactor: one runner for outside programs, with a time limit and a check for failure`
 
 ## Maintenance
 
 Written by /callista:retro and /callista:architecture-review when they run. Copied unchanged by /callista:handoff.
 
 - `/callista:retro`: 2026-12-27, at 6351b90, after milestone 5 and the rename to KanKan
-- `/callista:architecture-review`: not run yet
+- `/callista:architecture-review`: 2026-12-27, at 0c95fc7, after milestone 5 and the rename: [report](reviews/architecture-2026-12-27.md)
 
 ## Last checked
 

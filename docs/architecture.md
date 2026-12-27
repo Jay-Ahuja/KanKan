@@ -59,6 +59,8 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - With `proxy` in package.json, react-scripts 5.0.1 doesn't just refuse unknown hostnames: on 127.0.0.1 it ends at once with "options.allowedHosts[0] should be a non-empty string". `DANGEROUSLY_DISABLE_HOST_CHECK=true` prevents that.
 - Create React App's live-reload server drops a page that leaves its pings unanswered, within three pings. The live tests' client answers them.
 - `lsof -p ""` lists every process instead of none.
+- `lsof` ends with 1 both when it finds nothing and when it fails. Only its stderr tells them apart, and `processes.py` doesn't look at that yet (docs/reviews/architecture-2026-12-27.md, 1).
+- While `uninterrupted` holds Ctrl-C back, a program that hangs inside it, such as `lsof`, can't be interrupted either.
 - `str.format` fails on a command with other braces, such as JSON. `_launch` replaces `{port}` and `{host}` only.
 - The exceptions of `UnicodeDecodeError` and the like quote what they couldn't read. `settings.py` raises `from None` for env files.
 - Git sets `GIT_DIR` and `GIT_WORK_TREE` for its hooks and aliases, and then every folder looks like that one worktree. `git.py` removes them.
