@@ -304,9 +304,12 @@ def _worktree_path(registry: Registry, preview_id: str | None) -> str:
 
 def alone(registry: Registry, worktree: str) -> AbstractContextManager[None]:
     """Let one command at a time change a worktree's preview. Read its record only inside."""
-    name = hashlib.sha256(worktree.encode()).hexdigest()
     waiting = f"Waiting for another kankan command for {worktree} to finish."
-    return locks.hold(registry.state_dir, name, waiting)
+    return locks.hold(registry.state_dir, _lock_name(worktree), waiting)
+
+
+def _lock_name(worktree: str) -> str:
+    return hashlib.sha256(worktree.encode()).hexdigest()
 
 
 def _changing_serve(registry: Registry) -> AbstractContextManager[None]:
@@ -319,23 +322,45 @@ def _changing_serve(registry: Registry) -> AbstractContextManager[None]:
 
 def _require_room(registry: Registry, worktree: Worktree) -> None:
     """Fail if the cap leaves no room for this worktree's preview."""
-    cap = config.max_running()
+    if active := _at_cap(registry, worktree):
+        raise _cap_reached(registry, active)
+
+
+def _at_cap(registry: Registry, worktree: Worktree) -> list[Preview]:
+    """The other previews that take up places, if they leave none for this worktree's."""
     others = [preview for preview in registry.all() if preview.worktree != str(worktree.path)]
     active = [
         preview
         for preview, state in zip(others, _states(others, processes.snapshot()), strict=True)
         if state in ("starting", "running")
     ]
-    if len(active) >= cap:
-        seen = look(active)
-        lines = [
-            f"The cap on running previews ({cap}) is reached. Stop one that isn't needed with "
-            f"`kankan stop <id>`. The cap is max_running in {config.path()}. Running now:",
-            *(f"  {one.preview.id}  {one.status}  {one.preview.worktree}" for one in seen),
-        ]
-        if any(one.status == "orphaned" for one in seen):
-            lines.append("To stop the orphaned ones, run `kankan cleanup`.")
-        raise PreviewError("\n".join(lines))
+    return active if len(active) >= config.max_running() else []
+
+
+def _cap_reached(registry: Registry, active: Sequence[Preview]) -> PreviewError:
+    """Say what takes up the places. Runs Git and tries locks, so not for inside a transaction."""
+    seen = look(active)
+    lines = [
+        f"The cap on running previews ({config.max_running()}) is reached. Stop one that isn't "
+        f"needed with `kankan stop <id>`. The cap is max_running in {config.path()}. Running now:",
+        *(f"  {one.preview.id}  {one.status}  {one.preview.worktree}" for one in seen),
+    ]
+    if any(one.status == "orphaned" for one in seen):
+        lines.append("To stop the orphaned ones, run `kankan cleanup`.")
+    lines += [
+        f"The start of {one.preview.id} was cut off. To clear that, run `kankan cleanup`."
+        for one in seen
+        if one.status == "starting" and _was_cut_off(registry, one.preview)
+    ]
+    return PreviewError("\n".join(lines))
+
+
+def _was_cut_off(registry: Registry, preview: Preview) -> bool:
+    """Whether a preview is recorded as starting without a server, and no start is at work on it."""
+    with locks.is_free(registry.state_dir, _lock_name(preview.worktree)) as free:
+        # Read again: the start may have finished since.
+        now = registry.by_worktree(preview.worktree) if free else None
+        return now is not None and now.state == "starting" and now.pid is None
 
 
 def _identity(preview: Preview) -> Identity | None:
@@ -413,32 +438,34 @@ def _reserve(
     # on ports that the registry already lists.
     served = tailscale.serve_config().ports()
     with registry.transaction():
-        _require_room(registry, worktree)
-        others = [p for p in registry.all() if existing is None or p.id != existing.id]
-        port = ports.pick(
-            existing.port if existing else None,
-            {p.port for p in others} | served,
-            tailnet.addresses,
-        )
-        preview = Preview(
-            id=existing.id if existing else _new_id(worktree, {p.id for p in others}),
-            worktree=str(worktree.path),
-            repository_path=str(worktree.repository_path),
-            repository_name=worktree.repository_name,
-            branch=worktree.branch,
-            app_dir=app.dir,
-            framework=app.framework,
-            command=app.command,
-            port=port,
-            pid=None,
-            process_group=None,
-            process_started=None,
-            state="starting",
-            created_at=existing.created_at if existing else _now(),
-            started_at=None,
-        )
-        registry.save(preview)
-    return preview
+        active = _at_cap(registry, worktree)
+        if not active:
+            others = [p for p in registry.all() if existing is None or p.id != existing.id]
+            port = ports.pick(
+                existing.port if existing else None,
+                {p.port for p in others} | served,
+                tailnet.addresses,
+            )
+            preview = Preview(
+                id=existing.id if existing else _new_id(worktree, {p.id for p in others}),
+                worktree=str(worktree.path),
+                repository_path=str(worktree.repository_path),
+                repository_name=worktree.repository_name,
+                branch=worktree.branch,
+                app_dir=app.dir,
+                framework=app.framework,
+                command=app.command,
+                port=port,
+                pid=None,
+                process_group=None,
+                process_started=None,
+                state="starting",
+                created_at=existing.created_at if existing else _now(),
+                started_at=None,
+            )
+            registry.save(preview)
+            return preview
+    raise _cap_reached(registry, active)
 
 
 def _launch(

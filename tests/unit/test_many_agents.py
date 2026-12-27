@@ -10,6 +10,7 @@ import subprocess
 import threading
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -56,7 +57,7 @@ def pid(worktree: Path) -> str:
     return (worktree / "server.pid").read_text()
 
 
-def reserve_at_once(state: Path, count: int) -> list[int | PreviewError]:
+def reserve_at_once(state: Path, count: int, first: int = 0) -> list[int | PreviewError]:
     """Reserve ports for this many worktrees at the same moment. Each uses its own connection."""
     together = threading.Barrier(count)
 
@@ -70,7 +71,7 @@ def reserve_at_once(state: Path, count: int) -> list[int | PreviewError]:
                 return error
 
     with ThreadPoolExecutor(count) as pool:
-        return list(pool.map(reserve, range(count)))
+        return list(pool.map(reserve, range(first, first + count)))
 
 
 def test_twenty_reservations_at_once_get_twenty_free_ports(
@@ -140,6 +141,57 @@ def test_at_the_cap_start_lists_what_runs_and_stops_nothing(
     previews.stop(state)
     monkeypatch.chdir(worktree)
     assert previews.start(state).preview.id == leftover.id
+
+
+def test_at_the_cap_other_commands_can_write_while_the_message_is_made(
+    other: Path, state: Path, cap: Callable[[int], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cap(1)
+    look = previews.look
+
+    def look_beside_another_command(seen: list[Preview]) -> list[previews.Seen]:
+        with open_registry(state) as another:
+            add_preview(another, worktree=str(other), state="stopped")
+        return look(seen)
+
+    monkeypatch.setattr(previews, "look", look_beside_another_command)
+    # Reserved directly: the last place was taken after the first check of the cap.
+    assert [type(result) for result in reserve_at_once(state, 1)] == [int]
+    [refused] = reserve_at_once(state, 1, first=1)
+    assert "The cap on running previews (1) is reached" in str(refused)
+
+
+@pytest.mark.parametrize("start", ["cut off", "in progress", "just finished"])
+def test_at_the_cap_start_suggests_cleanup_for_a_start_that_was_cut_off(
+    worktree: Path,
+    other: Path,
+    state: Path,
+    cap: Callable[[int], None],
+    monkeypatch: pytest.MonkeyPatch,
+    start: str,
+) -> None:
+    cap(1)
+    with open_registry(state) as registry:
+        starting = add_preview(registry, worktree=str(other), state="starting")
+        in_progress: AbstractContextManager[None] = contextlib.nullcontext()
+        if start == "in progress":
+            in_progress = previews.alone(registry, str(other))
+        if start == "just finished":
+            look = previews.look
+
+            def look_before_it_finishes(seen: list[Preview]) -> list[previews.Seen]:
+                result = look(seen)
+                registry.save(replace(starting, state="running", pid=1))
+                return result
+
+            monkeypatch.setattr(previews, "look", look_before_it_finishes)
+        with in_progress, pytest.raises(PreviewError) as failure:
+            previews.start(state)
+    message = str(failure.value)
+    assert f"{starting.id}  starting  {other}" in message
+    suggestion = f"The start of {starting.id} was cut off. To clear that, run `kankan cleanup`."
+    assert (suggestion in message) == (start == "cut off")
+    assert ("cleanup" in message) == (start == "cut off")
 
 
 def test_restart_and_stop_without_an_id_touch_only_this_worktrees_preview(

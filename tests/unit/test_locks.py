@@ -60,6 +60,18 @@ def test_a_killed_holder_leaves_no_lock_behind(tmp_path: Path) -> None:
         assert file.stat().st_mode & 0o777 == 0o600
 
 
+def test_asking_whether_a_lock_is_free_neither_waits_nor_looks_like_a_holder(
+    tmp_path: Path,
+) -> None:
+    with locks.hold(tmp_path, "same"), locks.is_free(tmp_path, "same") as free:
+        assert not free
+    with locks.is_free(tmp_path, "same") as first, locks.is_free(tmp_path, "same") as second:
+        assert first
+        assert second
+    with locks.hold(tmp_path, "same"):
+        pass
+
+
 def test_a_lock_that_cannot_be_made_is_reported(tmp_path: Path) -> None:
     (tmp_path / "locks").touch()
     with pytest.raises(PreviewError, match="Can't lock"), locks.hold(tmp_path, "same"):

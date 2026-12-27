@@ -43,7 +43,7 @@ A global Python CLI, `kankan`, for an always-on M4 Mac mini. Coding agents worki
 
 1. Detect repository, branch and worktree. Outside a Git worktree: fail.
 2. If this worktree already has a healthy preview, print its URL and succeed.
-3. Check that Tailscale is connected and the running-preview cap isn't reached. At the cap: fail and list what is running, suggesting `cleanup` when some are orphaned.
+3. Check that Tailscale is connected and the running-preview cap isn't reached. At the cap: fail and list what is running, suggesting `cleanup` when some are orphaned or are starts that were cut off.
 4. Pick the command: `-- <command>` on the command line, then `kankan.toml`, then detection. None, or several equally likely: fail and explain how to set one.
 5. Missing dependencies: fail with the exact install command.
 6. Reserve a port under a lock. Prefer the port this worktree had before.
@@ -279,6 +279,7 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 73 | What does `url` suggest for a stopped or crashed preview? | `kankan restart <id>`, because it keeps a command or folder given on the command line. `start` still works, as decision 2 says, but picks the command anew. | agent (unattended) |
 | 74 | What is the tool called? | KanKan, from the Chinese 看看, chosen on 2026-12-27; it was `preview` until then. The command, `kankan.toml`, `KANKAN_STATE_DIR`, the markers and all folders have the new name. One managed server is still a preview. There is no `preview` alias and nothing is migrated, because it had never been installed. | user |
 | 75 | A start was killed after it launched its server and before it recorded the PID? | `stop`, `cleanup`, `start` and `restart` name the process that listens on the recorded port, by the rule of decision 54, and signal nothing, because it can't be proven ours (decision 17). `stop` says that the start was cut off, not that it had ended. | agent |
+| 76 | Does the cap's message suggest `cleanup` for a start that was cut off? | Yes, it names each one, because it takes up a place without a server on record. A start that is still in progress is only listed. | agent |
 
 ## Open questions
 

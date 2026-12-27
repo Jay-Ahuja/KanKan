@@ -18,6 +18,32 @@ from kankan.errors import PreviewError
 @contextmanager
 def hold(state_dir: Path, name: str, waiting: str | None = None) -> Iterator[None]:
     """Hold a lock, after waiting for whoever has it. `waiting` is printed if that is needed."""
+    with _opened(state_dir, name) as descriptor:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if waiting:
+                print(f"kankan: {waiting}", file=sys.stderr, flush=True)
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def is_free(state_dir: Path, name: str) -> Iterator[bool]:
+    """Whether nobody holds a lock, without waiting. If so, nobody can until this ends."""
+    with _opened(state_dir, name) as descriptor:
+        try:
+            # Shared, so that two commands that ask this at once don't take each other for a holder.
+            fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            free = True
+        except BlockingIOError:
+            free = False
+        yield free
+
+
+@contextmanager
+def _opened(state_dir: Path, name: str) -> Iterator[int]:
+    """The lock's file. Closing it lets go of the lock."""
     path = state_dir / "locks" / f"{name}.lock"
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -26,12 +52,6 @@ def hold(state_dir: Path, name: str, waiting: str | None = None) -> Iterator[Non
     except OSError as error:
         raise PreviewError(f"Can't lock {path}: {error.strerror}") from error
     try:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            if waiting:
-                print(f"kankan: {waiting}", file=sys.stderr, flush=True)
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
-        yield
+        yield descriptor
     finally:
         os.close(descriptor)

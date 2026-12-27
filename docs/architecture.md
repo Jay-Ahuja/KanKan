@@ -29,9 +29,9 @@ Three things keep commands that run at the same moment apart, always taken in th
 
 1. **The worktree's lock** (`locks/<hash>.lock` in the state folder), held for a whole `start`, `restart` or `stop`. A second command waits and says so on stderr.
 2. **The Serve lock** (`locks/serve.lock`), held while one entry is checked and then added or removed.
-3. **A registry transaction**, in which the cap is checked and a port is picked and recorded. Nothing inside it takes a lock or calls Tailscale.
+3. **A registry transaction**, in which the cap is checked and a port is picked and recorded. Nothing inside it takes a lock, calls Tailscale or runs Git: the message about a reached cap is made after it.
 
-macOS drops a lock when its command ends, even when it is killed. So a record that says `starting` while its lock is free was left by a killed start, and the next `start` replaces it.
+macOS drops a lock when its command ends, even when it is killed. So a record that says `starting` while its lock is free was left by a killed start, and the next `start` replaces it. At the cap, `start` tries the locks of other worktrees with such a record, without waiting, to suggest `cleanup` only for starts that were cut off.
 
 Statuses are worked out when read (`look` in `previews.py`), from one `ps` and a few runs of `git` per worktree. `cleanup` picks its candidates from that, then takes each one's lock and looks again before it acts. Ctrl-C, TERM and HUP wait until the preview it is clearing is cleared, and it then still reports what it did. Logs of no preview are deleted inside a registry transaction, because a start records its preview before it creates the log.
 
@@ -96,7 +96,6 @@ True today, will break later. /callista:handoff raises these when the next step 
 - A worktree whose main checkout was moved or deleted isn't orphaned, because Git can't say whether it still belongs there. `cleanup` leaves it alone; `stop` ends its preview.
 - The clock is right when the Mac starts. One that is behind makes a rebooted preview look crashed, and leaves only the checks of decision 24 to recognise a reused group.
 - `cleanup`, also with `--dry-run`, waits for a `start` in progress on a preview that it wants to clean: up to its `ready_timeout` for each port. Breaks at: agents with short time limits.
-- At the cap, `start` runs Git inside a registry transaction to say what is orphaned, but only when the last place was taken during that start. Breaks at: Git hanging, which would then hold up other commands.
 - Only `start` and `cleanup` keep logs within their limit, because nothing of `kankan` runs in between. A server that writes a lot can exceed it until then. Trimming loses what the server writes between the last copy and the cut. Breaks at: a server that fills the disk.
 - macOS doesn't give a PID to a new process while a group with that number still has members. From knowledge of its source, not tested. `processes.py` relies on it to send KILL to the same group as TERM.
 - This Mac's Tailscale name doesn't change while a preview has a Serve entry. `is_ours` accepts any name, but `serve ... off` probably acts on the current one, so `stop` could keep failing. Untested. Breaks at: renaming the Mac or the tailnet.
