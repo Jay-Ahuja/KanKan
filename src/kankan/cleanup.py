@@ -3,9 +3,10 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kankan import logs, previews
+from kankan import logs, previews, statuses
 from kankan.errors import PreviewError
 from kankan.registry import Preview, Registry, open_registry
+from kankan.statuses import Status
 
 
 @dataclass
@@ -25,7 +26,7 @@ def cleanup(state_dir: Path, dry_run: bool = False, report: Report | None = None
     """
     report = report or Report()
     with open_registry(state_dir) as registry:
-        for seen in previews.look(registry.all()):
+        for seen in statuses.look(registry.all()):
             preview = seen.preview
             if _leftover(preview, seen.status) or _long_logs(state_dir, preview):
                 try:
@@ -41,7 +42,7 @@ def cleanup(state_dir: Path, dry_run: bool = False, report: Report | None = None
     return report
 
 
-def _leftover(preview: Preview, status: str) -> str | None:
+def _leftover(preview: Preview, status: Status) -> str | None:
     """Why a preview needs cleaning, as the end of a sentence about it. None if it doesn't."""
     if status == "orphaned":
         return f"whose worktree {preview.worktree} is gone"
@@ -49,8 +50,8 @@ def _leftover(preview: Preview, status: str) -> str | None:
         return "which had crashed"
     if status == "stopped" and preview.state != "stopped":
         return "which ended when the Mac restarted"
-    if status == "starting" and preview.pid is None:
-        # Only true while its lock is free: a live start holds that.
+    if preview.is_only_reserved:
+        # Only true with its lock held, as _clean does: a start in progress looks the same.
         return "whose start was cut off"
     return None
 
@@ -63,7 +64,7 @@ def _clean(registry: Registry, worktree: str, dry_run: bool, report: Report) -> 
     preview = registry.by_worktree(worktree)
     if preview is None:
         return  # another cleanup was first
-    status = previews.status(preview)
+    status = statuses.of(preview)
     reason = _leftover(preview, status)
     if reason:
         # A signal that came while the server was being ended would act before this is reported.
@@ -77,7 +78,7 @@ def _clean(registry: Registry, worktree: str, dry_run: bool, report: Report) -> 
 
 
 def _clear(
-    registry: Registry, preview: Preview, status: str, reason: str, dry_run: bool, report: Report
+    registry: Registry, preview: Preview, status: Status, reason: str, dry_run: bool, report: Report
 ) -> None:
     """End what is left of a preview, remove it if it is orphaned, and report that."""
     ended, warning = False, None

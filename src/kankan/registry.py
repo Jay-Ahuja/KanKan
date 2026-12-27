@@ -5,10 +5,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import astuple, dataclass, fields
 from pathlib import Path
+from typing import Literal
 
 from kankan.errors import PreviewError
 
 FILE_NAME = "registry.sqlite3"
+
+State = Literal["starting", "running", "stopped"]
 
 # One entry per schema version. Append; never edit an entry that has been released.
 MIGRATIONS = [
@@ -50,9 +53,18 @@ class Preview:
     pid: int | None
     process_group: int | None
     process_started: str | None
-    state: str
+    state: State
     created_at: str
     started_at: str | None
+
+    @property
+    def is_only_reserved(self) -> bool:
+        """Whether it has its port, but no server on record yet.
+
+        Either a start is at work on it, or that start was cut off. Only the worktree's lock tells
+        which: a live start holds it. `was_cut_off` in statuses.py asks that.
+        """
+        return self.state == "starting" and self.pid is None
 
 
 COLUMNS = ", ".join(field.name for field in fields(Preview))

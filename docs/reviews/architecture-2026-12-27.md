@@ -15,6 +15,8 @@ All milestones of the spec are built and no new one is planned, so payoff is ran
 | 3 | One way to say what was done when a command is interrupted | Medium: `stop` stops being silent about what it did | Small: 3 files, about 50 lines | Low |
 | 4 | Move the launch of a server out of `previews.py`: `server.py` | Medium: the most-changed file halves, with 2 | Medium: 1 new file, about 200 lines moved | Medium: the undo of a failed start |
 
+**Done on 2026-12-27:** 1 (`programs.py`), and 2, as `statuses.py`, because `status` is a common variable name.
+
 Suggested order: 1, 3, 2, 4. Number 4 is only worth it before the next change to how servers start.
 
 ## 1. One runner for outside programs

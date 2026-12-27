@@ -6,6 +6,7 @@ never deleted: a waiting command would then hold a lock on a file that nobody el
 """
 
 import fcntl
+import hashlib
 import os
 import sys
 from collections.abc import Iterator
@@ -13,6 +14,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from kankan.errors import PreviewError
+
+
+def name_for(worktree: str) -> str:
+    """The lock that a command holds while it changes this worktree's preview."""
+    return hashlib.sha256(worktree.encode()).hexdigest()
 
 
 @contextmanager

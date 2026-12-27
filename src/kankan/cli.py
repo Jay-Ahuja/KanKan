@@ -8,10 +8,11 @@ import sys
 from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 
-from kankan import __version__, cleanup, logs, previews, tailscale
+from kankan import __version__, cleanup, logs, previews, statuses, tailscale
 from kankan.errors import PreviewError
 from kankan.paths import state_dir
 from kankan.registry import Preview, open_registry
+from kankan.statuses import Status
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -165,7 +166,7 @@ def _stop(preview_id: str | None) -> int:
             "running": f"Stopped {stopped.preview.id}.",
             "stopped": f"{stopped.preview.id} is not running.",
             "crashed": f"{stopped.preview.id} had already ended, so nothing was signalled.",
-            "starting": f"The start of {stopped.preview.id} was cut off before a server was "
+            "cut off": f"The start of {stopped.preview.id} was cut off before a server was "
             "recorded, so nothing was signalled.",
         }[stopped.was]
     )
@@ -175,7 +176,7 @@ def _stop(preview_id: str | None) -> int:
 
 def _url(preview_id: str | None, as_json: bool) -> int:
     preview = _find(preview_id)
-    [seen] = previews.look([preview])
+    [seen] = statuses.look([preview])
     if seen.status == "orphaned":
         raise PreviewError(
             f"{preview.id} is orphaned: its worktree {preview.worktree} is gone. "
@@ -257,7 +258,7 @@ def _cleanup(dry_run: bool) -> int:
 
 def _list(as_json: bool) -> int:
     with open_registry(state_dir()) as registry:
-        items = previews.look(registry.all())
+        items = statuses.look(registry.all())
     running = [seen.preview for seen in items if seen.status == "running"]
     urls = {}
     try:
@@ -284,7 +285,7 @@ def _list(as_json: bool) -> int:
 
 
 def _details(
-    preview: Preview, status: str, url: str | None, branch: str
+    preview: Preview, status: Status, url: str | None, branch: str
 ) -> dict[str, str | int | None]:
     """What the commands show of a preview, in the order of the list's columns."""
     return {

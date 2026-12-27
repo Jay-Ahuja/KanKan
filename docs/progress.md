@@ -20,6 +20,8 @@ Renamed to KanKan on 2026-12-27, before the first install: the command, `kankan.
 
 Installed on this Mac with `./install.sh` on 2026-12-27: `kankan` is on the PATH, and both agent files have the section. The GitHub repository is now `Jay-Ahuja/KanKan`; the local folder is still `preview-cli`.
 
+After the architecture review: `ps`, `lsof`, `git` and `tailscale` each get 20 seconds, and one that fails is an error, never "nothing there". What a preview's status is, is decided in `statuses.py` only.
+
 ## In progress
 
 ## Blockers / known bugs
@@ -32,7 +34,9 @@ The small ones from the review of the whole branch are fixed. One is left as it 
 
 All milestones of the spec are built, and the checks by hand are done: on 2026-12-27 Codex asked to run `kankan` outside its sandbox, and the iPhone and the MacBook each opened a preview.
 
-The user picks from docs/reviews/architecture-2026-12-27.md. Suggested first: `/callista:build refactor: one runner for outside programs, with a time limit and a check for failure`
+Opportunities 1 and 2 of docs/reviews/architecture-2026-12-27.md are done. 3 is next, and closes the known gap above. 4 is only worth it before the next change to how servers start.
+
+Run: `/callista:build one way to say what was done when a command is interrupted, stop included (opportunity 3 of docs/reviews/architecture-2026-12-27.md)`
 
 ## Maintenance
 
@@ -45,6 +49,8 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 
 2026-12-27, after adding the live test for live reload in Vite: format, lint, types, all 325 unit tests and `make live` (13 tests) passed. Before that, a real browser showed CSS, JavaScript and HTML edits by itself through the real URL.
 
-2026-12-27, after the fixes of `cleanup`'s report, of starts that were cut off and of the message at the cap: format, lint, types, all 338 unit tests and `make e2e` (42 tests) passed. `make live` wasn't run again.
+2026-12-27, after the runner for outside programs and `statuses.py`: format, lint, types, all 352 unit tests and `make e2e` (42 tests) passed.
+
+Before that, after the fixes of `cleanup`'s report, of starts that were cut off and of the message at the cap: format, lint, types, all 338 unit tests and `make e2e` (42 tests) passed. `make live` wasn't run again.
 
 Before that, after the rename: format, lint, types and all 325 unit tests, `make e2e` (39 tests) and `make live` (12 tests). All passed with no warnings, and the Tailscale Serve entries were the same afterwards. CI runs on pull requests only, and there hasn't been one yet.

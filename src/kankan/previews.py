@@ -11,20 +11,28 @@ import shutil
 import signal
 import subprocess
 import time
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
-from kankan import config, frameworks, git, locks, logs, ports, processes, settings, tailscale
+from kankan import (
+    config,
+    frameworks,
+    locks,
+    logs,
+    ports,
+    processes,
+    settings,
+    statuses,
+    tailscale,
+)
 from kankan.errors import PreviewError
 from kankan.frameworks import App
 from kankan.git import Worktree, current_worktree, worktree_at
-from kankan.processes import Identity, Process
-from kankan.programs import TooSlowError
-from kankan.registry import Preview, Registry, open_registry
+from kankan.registry import Preview, Registry, State, open_registry
 
 LOG_LINES_ON_FAILURE = 20
 # Next.js checks the origin of every request below /_next before it looks for the file.
@@ -123,7 +131,7 @@ def start(
         existing = registry.by_worktree(str(worktree.path))
         tailnet = tailscale.connected()
         # "starting" can only be left by a start that was killed: a live one holds the lock.
-        if existing and status(existing) == "running":
+        if existing and statuses.of(existing) == "running":
             _restore_entry(registry, existing.port)
             warnings = _ignored(worktree, existing, command, app_dir)
             try:
@@ -177,7 +185,8 @@ def restart(state_dir: Path, preview_id: str | None = None) -> Started:
 @dataclass(frozen=True)
 class Stopped:
     preview: Preview
-    was: str  # its status before. "starting": cut off before a server was recorded
+    # Before. "cut off" is a start that was killed before a server was recorded.
+    was: Literal["running", "stopped", "crashed", "cut off"]
     warning: str | None = None
 
 
@@ -192,8 +201,9 @@ def stop(state_dir: Path, preview_id: str | None = None) -> Stopped | None:
             if preview.state == "stopped":
                 return Stopped(preview, "stopped")
             ended, warning = end(registry, preview)
-            was = "running" if ended else "starting" if preview.pid is None else "crashed"
-            return Stopped(preview, was, warning)
+            if ended:
+                return Stopped(preview, "running", warning)
+            return Stopped(preview, "cut off" if preview.is_only_reserved else "crashed", warning)
 
 
 def find(state_dir: Path, preview_id: str | None = None) -> Preview | None:
@@ -201,91 +211,10 @@ def find(state_dir: Path, preview_id: str | None = None) -> Preview | None:
         return _find(registry, preview_id)
 
 
-@dataclass(frozen=True)
-class Seen:
-    """A preview as it is now, next to what the registry says."""
-
-    preview: Preview
-    status: str  # starting, running, stopped, crashed or orphaned
-    branch: str
-    memory: int | None  # of its whole process group, in bytes. None without a main process
-
-
-def look(previews: Sequence[Preview]) -> list[Seen]:
-    """Look once at the processes on this Mac, and at each preview's worktree."""
-    now = processes.snapshot()
-    alive = _alive(previews, now)
-    # Each worktree takes a few runs of Git. Together they stay well under a second.
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        branches = list(pool.map(_current_branch, previews))
-    return [
-        Seen(
-            preview,
-            "orphaned"
-            if branch is None or (preview.id in alive and _is_replaced(preview))
-            else state,
-            branch or preview.branch,
-            sum(p.memory for p in now if p.identity.group == preview.process_group)
-            if preview.id in alive
-            else None,
-        )
-        for preview, state, branch in zip(previews, _states(previews, now), branches, strict=True)
-    ]
-
-
-def status(preview: Preview) -> str:
-    [seen] = look([preview])
-    return seen.status
-
-
-def _current_branch(preview: Preview) -> str | None:
-    """None if its worktree is gone."""
-    path = Path(preview.worktree)
-    try:
-        return None if git.is_gone(path) else git.branch_at(path) or preview.branch
-    except TooSlowError:
-        return preview.branch  # the last known one. Nothing says that the worktree is gone.
-
-
-def _is_replaced(preview: Preview) -> bool:
-    """Whether a running server's worktree was deleted, and its path now has a newer folder.
-
-    The server still works in the deleted one, so it isn't that of the new worktree.
-    """
-    try:
-        created = Path(preview.worktree).stat().st_birthtime
-    except OSError:
-        return False  # unknown, and `cleanup` acts on the answer
-    # Whole seconds, as in the record.
-    moment = datetime.fromtimestamp(int(created), UTC).isoformat()
-    return preview.process_started is not None and moment > preview.process_started
-
-
-def _alive(previews: Iterable[Preview], now: Iterable[Process]) -> set[str]:
-    """The IDs of the previews whose main process runs."""
-    identities = {process.identity for process in now}
-    return {preview.id for preview in previews if _identity(preview) in identities}
-
-
-def _states(previews: Sequence[Preview], now: Sequence[Process]) -> list[str]:
-    """Each preview's status, except that an orphaned one isn't recognised."""
-    alive = _alive(previews, now)
-    booted = processes.boot_time(now)
-
-    def state(preview: Preview) -> str:
-        identity = _identity(preview)
-        if identity is None or preview.id in alive:
-            return preview.state
-        # A restart of the Mac ends every server, which is no crash.
-        return "stopped" if identity.started < booted else "crashed"
-
-    return [state(preview) for preview in previews]
-
-
 def secrets(preview: Preview) -> frozenset[str]:
     """The env file values that nothing printed about a preview may show."""
     worktree = Path(preview.worktree)
-    if status(preview) == "orphaned":
+    if statuses.of(preview) == "orphaned":
         raise PreviewError(f"Its worktree {worktree} is gone, and its settings with it.")
     return settings.environment(
         worktree, Path(preview.repository_path), settings.load(worktree)
@@ -309,11 +238,7 @@ def _worktree_path(registry: Registry, preview_id: str | None) -> str:
 def alone(registry: Registry, worktree: str) -> AbstractContextManager[None]:
     """Let one command at a time change a worktree's preview. Read its record only inside."""
     waiting = f"Waiting for another kankan command for {worktree} to finish."
-    return locks.hold(registry.state_dir, _lock_name(worktree), waiting)
-
-
-def _lock_name(worktree: str) -> str:
-    return hashlib.sha256(worktree.encode()).hexdigest()
+    return locks.hold(registry.state_dir, locks.name_for(worktree), waiting)
 
 
 def _changing_serve(registry: Registry) -> AbstractContextManager[None]:
@@ -333,17 +258,13 @@ def _require_room(registry: Registry, worktree: Worktree) -> None:
 def _at_cap(registry: Registry, worktree: Worktree) -> list[Preview]:
     """The other previews that take up places, if they leave none for this worktree's."""
     others = [preview for preview in registry.all() if preview.worktree != str(worktree.path)]
-    active = [
-        preview
-        for preview, state in zip(others, _states(others, processes.snapshot()), strict=True)
-        if state in ("starting", "running")
-    ]
+    active = statuses.active(others)
     return active if len(active) >= config.max_running() else []
 
 
 def _cap_reached(registry: Registry, active: Sequence[Preview]) -> PreviewError:
     """Say what takes up the places. Runs Git and tries locks, so not for inside a transaction."""
-    seen = look(active)
+    seen = statuses.look(active)
     lines = [
         f"The cap on running previews ({config.max_running()}) is reached. Stop one that isn't "
         f"needed with `kankan stop <id>`. The cap is max_running in {config.path()}. Running now:",
@@ -354,23 +275,9 @@ def _cap_reached(registry: Registry, active: Sequence[Preview]) -> PreviewError:
     lines += [
         f"The start of {one.preview.id} was cut off. To clear that, run `kankan cleanup`."
         for one in seen
-        if one.status == "starting" and _was_cut_off(registry, one.preview)
+        if one.status == "starting" and statuses.was_cut_off(registry, one.preview)
     ]
     return PreviewError("\n".join(lines))
-
-
-def _was_cut_off(registry: Registry, preview: Preview) -> bool:
-    """Whether a preview is recorded as starting without a server, and no start is at work on it."""
-    with locks.is_free(registry.state_dir, _lock_name(preview.worktree)) as free:
-        # Read again: the start may have finished since.
-        now = registry.by_worktree(preview.worktree) if free else None
-        return now is not None and now.state == "starting" and now.pid is None
-
-
-def _identity(preview: Preview) -> Identity | None:
-    if preview.pid is None or preview.process_group is None or preview.process_started is None:
-        return None
-    return Identity(preview.pid, preview.process_group, preview.process_started)
 
 
 def _restore_entry(registry: Registry, port: int) -> None:
@@ -426,7 +333,7 @@ def _give_up_place(registry: Registry, worktree: Worktree) -> None:
     A record with a PID stays as it is: the next start or stop needs it to end that server.
     """
     preview = registry.by_worktree(str(worktree.path))
-    if preview and preview.pid is None:
+    if preview and preview.is_only_reserved:
         registry.save(_as_stopped(preview))
 
 
@@ -596,7 +503,7 @@ def _kill_unrecorded(process: subprocess.Popen[bytes]) -> int:
 
 
 @uninterrupted()
-def end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bool, str | None]:
+def end(registry: Registry, preview: Preview, then: State = "stopped") -> tuple[bool, str | None]:
     """End a preview's processes, remove its Serve entry and record the state `then`.
 
     Returns whether it was still running, and a warning. If either part fails, the record stays as
@@ -606,7 +513,7 @@ def end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bo
     ended = False
     warning = None
     unrecorded = None
-    identity = _identity(preview)
+    identity = statuses.identity(preview)
     try:
         unrecorded = _unrecorded_server(preview)
         ended = identity is not None and processes.end_group(identity, Path(preview.worktree))
@@ -628,7 +535,7 @@ def end(registry: Registry, preview: Preview, then: str = "stopped") -> tuple[bo
 
 def check_end(_registry: Registry, preview: Preview) -> tuple[bool, str | None]:
     """What `end` would return, or a reason why it would fail. Changes nothing."""
-    identity = _identity(preview)
+    identity = statuses.identity(preview)
     left = identity is not None and processes.remains(identity, Path(preview.worktree))
     foreign = tailscale.foreign_entry(tailscale.serve_config(), preview.port)
     return left, _joined(_unrecorded_server(preview), foreign)
@@ -644,7 +551,7 @@ def _unrecorded_server(preview: Preview) -> str | None:
     The last chance to say so: once the record is cleared, nothing leads to that server. So this
     fails, and the record stays, when it can't be told.
     """
-    if preview.state != "starting" or preview.pid is not None:
+    if not preview.is_only_reserved:
         return None
     left = processes.left_listening(preview.port, preview.created_at, Path(preview.worktree))
     if not left:

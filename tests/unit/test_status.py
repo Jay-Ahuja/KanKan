@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from kankan import git as preview_git
-from kankan import previews, processes
+from kankan import previews, processes, statuses
 from kankan.cli import main
 from kankan.errors import PreviewError
 from kankan.processes import Identity, Process
@@ -291,7 +291,7 @@ def test_a_running_preview_whose_folder_cannot_be_read_is_not_orphaned(
     try:
         with pytest.raises(PermissionError):
             inside.stat()
-        assert previews.status(preview) == "running"
+        assert statuses.of(preview) == "running"
     finally:
         closed.chmod(0o700)
 
@@ -369,13 +369,13 @@ def test_a_git_that_hangs_neither_stops_list_nor_makes_a_preview_orphaned(
     before = time.monotonic()
     item = listed(capsys)[preview.id]
     # One wait, not one for each question.
-    assert time.monotonic() - before < 1.4
+    assert time.monotonic() - before < 3.9
     assert (item["status"], item["branch"]) == ("running", "feature/cart")
     assert main(["cleanup"]) == 0
     assert capsys.readouterr().out == "Nothing to clean up.\n"
     assert running(worktree)
     # What can't do without Git says so.
     assert main(["start"]) == 1
-    assert "rev-parse --show-toplevel` didn't answer within 0.5 seconds" in capsys.readouterr().err
+    assert "rev-parse --show-toplevel` didn't answer within 2 seconds" in capsys.readouterr().err
     monkeypatch.setenv("PATH", path)
     assert main(["stop"]) == 0

@@ -237,7 +237,7 @@ def test_listeners_are_those_of_the_whole_group_and_no_one_else(
 
 @pytest.mark.parametrize(
     ("way", "reason"),
-    [("fails", "unknown service"), ("hangs", "within 0"), ("is killed", "ended with -9")],
+    [("fails", "unknown service"), ("hangs", "within 2 seconds"), ("is killed", "ended with -9")],
 )
 def test_an_lsof_that_cannot_tell_is_never_taken_for_nothing_found(
     launch: Launch,

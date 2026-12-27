@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from kankan import previews, processes, tailscale
+from kankan import previews, processes, statuses, tailscale
 from kankan.cli import _signals_as_interrupts, main
 from kankan.errors import PreviewError
 from kankan.git import Worktree
@@ -87,7 +87,7 @@ def test_stop_never_signals_a_reused_pid(
             # Another time than the bystander's, and after this Mac's last restart.
             process_started="2099-01-01T09:00:00+00:00",
         )
-    assert previews.status(saved) == "crashed"
+    assert statuses.of(saved) == "crashed"
     stopped = previews.stop(state)
     assert stopped is not None
     assert stopped.was == "crashed"
@@ -204,7 +204,7 @@ def test_a_failed_undo_is_reported_with_the_first_failure(
     (worktree / "mode").write_text("exits")
     with pytest.raises(PreviewError, match=r"(?s)ended with exit code 1.*too.*no Tailscale"):
         previews.start(state, ready_timeout=5)
-    assert previews.status(rows(state)[0]) == "crashed"
+    assert statuses.of(rows(state)[0]) == "crashed"
 
 
 def test_a_failed_undo_after_an_interruption_is_reported_too(
@@ -415,7 +415,9 @@ def test_ids_are_readable_stable_and_unique() -> None:
     assert not previews._new_id(replace(worktree, repository_name="店"), set()).startswith("-")
 
 
-@pytest.mark.parametrize(("way", "reason"), [("fails", "unknown service"), ("hangs", "within 0.5")])
+@pytest.mark.parametrize(
+    ("way", "reason"), [("fails", "unknown service"), ("hangs", "within 2 seconds")]
+)
 def test_a_start_whose_listeners_cannot_be_checked_is_undone_and_says_why(
     worktree: Path,
     state: Path,

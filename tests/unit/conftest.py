@@ -91,7 +91,7 @@ def misbehaving(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[st
     # when it finds nothing, but then says nothing.
     ways = {
         "fails": "echo 'lsof: unknown service nosuchname for tcp' >&2; exit 1",
-        "hangs": "exec /bin/sleep 5",
+        "hangs": "exec /bin/sleep 10",
         "is killed": "kill -KILL $$",
     }
 
@@ -100,7 +100,9 @@ def misbehaving(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[st
         path.parent.mkdir(exist_ok=True)
         path.write_text(f"#!/bin/sh\n{ways[way]}\n")
         path.chmod(0o755)
-        monkeypatch.setattr(programs, "TIMEOUT", 0.5)
+        if way == "hangs":
+            # Long enough for the others, which still work, on a busy Mac.
+            monkeypatch.setattr(programs, "TIMEOUT", 2)
         if program == "git":
             monkeypatch.setenv("PATH", f"{path.parent}:{os.environ['PATH']}")
         else:

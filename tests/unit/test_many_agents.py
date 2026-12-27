@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from kankan import ports, previews, processes, tailscale
+from kankan import ports, previews, processes, statuses, tailscale
 from kankan.cli import main
 from kankan.errors import PreviewError
 from kankan.frameworks import App
@@ -147,14 +147,14 @@ def test_at_the_cap_other_commands_can_write_while_the_message_is_made(
     other: Path, state: Path, cap: Callable[[int], None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cap(1)
-    look = previews.look
+    look = statuses.look
 
-    def look_beside_another_command(seen: list[Preview]) -> list[previews.Seen]:
+    def look_beside_another_command(seen: list[Preview]) -> list[statuses.Seen]:
         with open_registry(state) as another:
             add_preview(another, worktree=str(other), state="stopped")
         return look(seen)
 
-    monkeypatch.setattr(previews, "look", look_beside_another_command)
+    monkeypatch.setattr(statuses, "look", look_beside_another_command)
     # Reserved directly: the last place was taken after the first check of the cap.
     assert [type(result) for result in reserve_at_once(state, 1)] == [int]
     [refused] = reserve_at_once(state, 1, first=1)
@@ -177,14 +177,14 @@ def test_at_the_cap_start_suggests_cleanup_for_a_start_that_was_cut_off(
         if start == "in progress":
             in_progress = previews.alone(registry, str(other))
         if start == "just finished":
-            look = previews.look
+            look = statuses.look
 
-            def look_before_it_finishes(seen: list[Preview]) -> list[previews.Seen]:
+            def look_before_it_finishes(seen: list[Preview]) -> list[statuses.Seen]:
                 result = look(seen)
                 registry.save(replace(starting, state="running", pid=1))
                 return result
 
-            monkeypatch.setattr(previews, "look", look_before_it_finishes)
+            monkeypatch.setattr(statuses, "look", look_before_it_finishes)
         with in_progress, pytest.raises(PreviewError) as failure:
             previews.start(state)
     message = str(failure.value)
