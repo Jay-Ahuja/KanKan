@@ -10,7 +10,9 @@ Milestone 2: many agents can use it at once. Starts at the same moment get diffe
 
 Milestone 3: Next.js, Vite, Create React App, Flask and FastAPI are detected; anything else starts with `preview start -- <command>` or a `preview.toml`, which also sets the app folder, env files, variables and readiness. Missing dependencies give the install command. Next.js projects get the `allowedDevOrigins` line they need. Proven through real URLs with Next.js 16.5.3 and Create React App 5.0.1 (live reload included for both), Vite, Flask and FastAPI.
 
-Left for later milestones, on purpose: rebooted and orphaned statuses, memory and the current branch in `list`, `logs`, log limits, `cleanup` and its mention in the cap's message (4); the installer (5).
+Milestone 4: `list` tells running, starting, stopped (also by a reboot), crashed and orphaned apart, and shows the current branch and memory. `logs` shows the last lines, follows with `-f` across restarts, and masks env file values. Each preview keeps its current and previous log, and `start` and `cleanup` trim those over 20 MB. `cleanup` removes orphaned previews, leftovers and logs of no preview; `--dry-run` only says what it would do. A real reboot wasn't tried: tests use records from before the last one.
+
+Left for milestone 5: the installer, agent instructions and the final two-worktree check.
 
 ## In progress
 
@@ -20,7 +22,7 @@ None known.
 
 ## Next step
 
-Run: `/callista:build docs/specs/01-preview-cli.md milestone 4`: full statuses, logs and cleanup. Statuses are worked out in `previews.statuses`; the log is opened in `processes.launch`.
+Run: `/callista:build docs/specs/01-preview-cli.md milestone 5`: installer, README, agent instructions and the final check with two worktrees. `scripts/build.py` already makes the folder that the installer copies.
 
 ## Maintenance
 
@@ -31,4 +33,4 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 
 ## Last checked
 
-2026-12-26: `make check` (241 unit tests), `make e2e` (32 tests), `make live` (10 tests). All passed with no warnings. CI has not run yet: nothing has been pushed.
+2026-12-26: `make check` (278 unit tests), `make e2e` (37 tests), `make live` (10 tests). All passed with no warnings. CI has not run yet: nothing has been pushed.

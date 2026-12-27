@@ -69,7 +69,8 @@ def test_the_last_lines_are_read(log: Path, monkeypatch: pytest.MonkeyPatch, blo
         return list(logs.read(log, count, False, no_secrets))
 
     assert last(2) == ["two\nthree"]
-    assert last(100) == ["one\ntwo\nthree"]
+    for more in (4, 100):
+        assert last(more) == ["one\ntwo\nthree"]
     assert last(0) == []
     append(log, "no line end")
     assert last(2) == ["three\nno line end"]

@@ -153,6 +153,19 @@ def test_a_reader_that_leaves_early_is_no_failure(
         timeout=30,
     )
     assert (result.stdout, result.stderr) == ("a line\n", "exit 0\n")
+    # A short text is still in Python's buffer when the reader turns out to be gone.
+    reader, writer = os.pipe()
+    os.close(reader)
+    short = subprocess.run(
+        [str(LAUNCHER), "logs", started["id"], "-n", "1"],
+        env=env,
+        stdout=writer,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=30,
+    )
+    os.close(writer)
+    assert (short.returncode, short.stderr) == (0, "")
 
 
 @pytest.mark.parametrize("command", ["list", "url"])
