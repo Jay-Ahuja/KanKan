@@ -49,7 +49,7 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 
 2026-12-27, after adding the live test for live reload in Vite: format, lint, types, all 325 unit tests and `make live` (13 tests) passed. Before that, a real browser showed CSS, JavaScript and HTML edits by itself through the real URL.
 
-2026-12-27, after the runner for outside programs and `statuses.py`: format, lint, types, all 352 unit tests and `make e2e` (42 tests) passed.
+2026-12-27, after the runner for outside programs and `statuses.py`: format, lint, types, all 358 unit tests and `make e2e` (42 tests) passed.
 
 Before that, after the fixes of `cleanup`'s report, of starts that were cut off and of the message at the cap: format, lint, types, all 338 unit tests and `make e2e` (42 tests) passed. `make live` wasn't run again.
 

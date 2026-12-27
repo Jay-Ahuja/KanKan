@@ -62,6 +62,7 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - `lsof` ends with 1 both when it finds nothing and when it fails. Only its stderr tells them apart. `_lsof` in `processes.py` checks that, so "can't tell" is never "nothing there".
 - While `uninterrupted` holds Ctrl-C back, a program that hangs inside it, such as `lsof`, can't be interrupted either. Only the time limit in `programs.py` ends that.
 - `subprocess.run` with a `timeout` kills the program and then waits for it without limit. One stuck inside macOS doesn't end, so `programs.py` does its own waiting.
+- `/usr/local/bin/tailscale` is a shell script around the real program. Killing the script leaves that one at work, so `programs.py` gives each program a process group and kills all of it.
 - `str.format` fails on a command with other braces, such as JSON. `_launch` replaces `{port}` and `{host}` only.
 - The exceptions of `UnicodeDecodeError` and the like quote what they couldn't read. `settings.py` raises `from None` for env files.
 - Git sets `GIT_DIR` and `GIT_WORK_TREE` for its hooks and aliases, and then every folder looks like that one worktree. `git.py` removes them.
@@ -89,6 +90,8 @@ True today, will break later. /callista:handoff raises these when the next step 
 - A framework's own files can still load variables: Next.js, Vite and Create React App read `.env` files in the worktree by themselves. `kankan` neither sees nor masks those values.
 - The Serve lock only covers `kankan` commands. Someone else running `tailscale serve` in the moment between our check and our change isn't seen. Untested.
 - A start killed with KILL between recording the port and recording the PID leaves a `starting` record without a process. It counts towards the cap until that worktree's next `start`, `restart` or `stop`. Its server, if already launched, is unknown to the registry. Whatever clears the record names a process that listens on its port and works in the worktree, but signals nothing. Breaks at: a server that doesn't listen yet, or moved to another port.
+- The 20 seconds cover other programs only. Looking at a path, or starting a program that is itself on a dead drive, can still wait without end. Breaks at: a worktree on a network drive that went away.
+- The 20 seconds are for each run, not for a command. If a program hangs, `stop` can take over a minute with Ctrl-C and TERM held back, `list` waits 20 seconds for every 8 previews, and a `ps` that hangs inside a registry transaction makes other commands fail after 10. Breaks at: agents that send KILL soon after TERM.
 - That such a record says `starting` until then, also after a reboot. `cleanup` clears it too; one whose server was recorded and still runs is left to `stop`.
 - The start time of the oldest process is that of the last boot. Breaks at: a clock set far ahead after a crash, which makes `list` say stopped instead of crashed, and `stop` and `cleanup` miss children left behind.
 - A worktree on a drive that isn't connected counts as orphaned, so `cleanup` removes its preview and logs. Breaks at: worktrees on external drives.

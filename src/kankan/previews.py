@@ -47,6 +47,10 @@ class PortTaken(PreviewError):
     """Another program took the reserved port. The start was undone, so another port can do."""
 
 
+class NotEndedError(PreviewError):
+    """A preview couldn't be ended for sure. Its record is as it was, for another try."""
+
+
 @contextmanager
 def uninterrupted() -> Iterator[None]:
     """Finish ending a server before Ctrl-C, TERM or HUP can act. They do so right afterwards.
@@ -321,8 +325,12 @@ def _bring_up(
                     raise
                 retries -= 1
                 existing = preview
-    except BaseException:
+    except NotEndedError:
+        raise  # and leave the record, which it needs for another try
+    except BaseException as error:
         _give_up_place(registry, worktree)
+        if left_alone:
+            error.add_note(left_alone)  # nothing else leads to that server any more
         raise
 
 
@@ -528,7 +536,7 @@ def end(registry: Registry, preview: Preview, then: State = "stopped") -> tuple[
             f"Run `kankan stop {preview.id}` again to retry."
         )
     if problems:
-        raise PreviewError("\n".join(problems))
+        raise NotEndedError("\n".join([*problems, *([unrecorded] if unrecorded else [])]))
     registry.save(replace(_as_stopped(preview), state=then))
     return ended, _joined(unrecorded, warning)
 

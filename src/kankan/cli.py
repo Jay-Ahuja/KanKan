@@ -49,15 +49,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     except PreviewError as error:
         if args.debug:
             raise
-        print(f"kankan: {error}", file=sys.stderr)
+        _print_failure(str(error), error)
         return 1
     except KeyboardInterrupt as interruption:
         if args.debug:
             raise
-        # The notes say what could not be undone.
-        lines = ["kankan: Interrupted.", *getattr(interruption, "__notes__", [])]
-        print("\n".join(lines), file=sys.stderr)
+        _print_failure("Interrupted.", interruption)
         return 130
+
+
+def _print_failure(message: str, error: BaseException) -> None:
+    # The notes say what could not be undone, or was left alone.
+    print("\n".join([f"kankan: {message}", *getattr(error, "__notes__", [])]), file=sys.stderr)
 
 
 @contextmanager

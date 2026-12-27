@@ -1,6 +1,7 @@
 """Which worktree, repository and branch a command is run in."""
 
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +10,12 @@ from kankan import programs
 from kankan.errors import PreviewError
 
 REPOSITORY_VARIABLES = {"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"}
+# What Git 2.39.5 says of a folder that is in no worktree, or isn't there. It ends with 128 for
+# this and for every other failure.
+NO_WORKTREE = re.compile(
+    r"not a git repository|must be run in a work tree"
+    r"|cannot change to .*: (No such file or directory|Not a directory)"
+)
 
 
 @dataclass(frozen=True)
@@ -82,14 +89,19 @@ def branch_at(folder: Path) -> str | None:
 
 
 def _worktree_around(folder: Path) -> Worktree | None:
-    top = _git(folder, "rev-parse", "--show-toplevel")
-    if not top:
+    """The worktree that this folder is in, or None if it is in none. Fails if Git can't tell."""
+    top = _run(folder, "rev-parse", "--show-toplevel")
+    if top.returncode != 0 and NO_WORKTREE.search(top.stderr):
         return None
     # The main checkout is always listed first.
-    listing = _git(folder, "worktree", "list", "--porcelain") or ""
-    repository = Path(listing.partition("\n")[0].removeprefix("worktree ")).resolve()
+    listing = _run(folder, "worktree", "list", "--porcelain")
+    for result in (top, listing):
+        if result.returncode != 0:
+            command = " ".join(result.args)
+            raise PreviewError(f"`{command}` failed: {result.stderr.strip() or 'no message'}")
+    repository = Path(listing.stdout.partition("\n")[0].removeprefix("worktree ")).resolve()
     return Worktree(
-        path=Path(top).resolve(),
+        path=Path(top.stdout.rstrip("\n")).resolve(),
         repository_path=repository,
         repository_name=repository.name,
         branch=branch_at(folder) or "unknown",
@@ -105,5 +117,5 @@ def _git(folder: Path, *args: str) -> str | None:
 def _run(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
     # Git sets these for its hooks. They would make every folder look like the hook's worktree.
     env = {name: value for name, value in os.environ.items() if name not in REPOSITORY_VARIABLES}
-    # is_gone reads the message, so it must be in English.
+    # The messages are read, so they must be in English.
     return programs.run(["git", "-C", str(folder), *args], env | {"LC_ALL": "C"})

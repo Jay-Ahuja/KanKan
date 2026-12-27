@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from kankan import programs
+from kankan import processes, programs
 from kankan.errors import PreviewError
 
 
@@ -36,11 +36,12 @@ def test_a_program_that_is_too_slow_is_ended_and_not_waited_for(
     monkeypatch.setattr(programs, "KILL_TIMEOUT", 0.3)
     script = "echo $$ > pid; exec /bin/sleep 5"
     if ending == "leaves a child with its output":
-        script = "echo $$ > pid; /bin/sleep 5; true"
-    kill = subprocess.Popen.kill
+        # As the tailscale command does, which is a script around the real one.
+        script = "echo $$ > pid; /bin/sleep 5 & echo $! > child; wait"
+    kill = os.killpg
     if ending == "can't be killed":
         # As when it is stuck inside macOS, waiting for a drive that went away.
-        monkeypatch.setattr(subprocess.Popen, "kill", lambda _process: None)
+        monkeypatch.setattr(os, "killpg", lambda _group, _number: None)
     monkeypatch.chdir(tmp_path)
     before = time.monotonic()
     with pytest.raises(programs.TooSlowError, match=r"`/bin/sh -c .*` didn't answer within 0"):
@@ -48,11 +49,12 @@ def test_a_program_that_is_too_slow_is_ended_and_not_waited_for(
     assert time.monotonic() - before < 3
     pid = int((tmp_path / "pid").read_text())
     if ending == "can't be killed":
-        monkeypatch.setattr(subprocess.Popen, "kill", kill)
-        os.kill(pid, signal.SIGKILL)
+        kill(pid, signal.SIGKILL)
         os.waitpid(pid, 0)
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+    if ending == "leaves a child with its output":
+        assert processes.find(int((tmp_path / "child").read_text())) is None
 
 
 def test_ctrl_c_ends_the_program_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -70,3 +72,21 @@ def test_ctrl_c_ends_the_program_too(tmp_path: Path, monkeypatch: pytest.MonkeyP
     thread.join()
     with pytest.raises(ProcessLookupError):
         os.kill(int((tmp_path / "pid").read_text()), 0)
+
+
+def test_a_group_whose_number_may_be_someone_elses_by_now_is_not_killed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    killed: list[int] = []
+    monkeypatch.setattr(os, "killpg", lambda group, _number: killed.append(group))
+    communicate = subprocess.Popen.communicate
+
+    def interrupt_after_the_end(process: subprocess.Popen[str], timeout: float) -> None:
+        communicate(process, timeout=timeout)
+        assert process.returncode == 0
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", interrupt_after_the_end)
+    with pytest.raises(KeyboardInterrupt):
+        programs.run(["/usr/bin/true"])
+    assert killed == []

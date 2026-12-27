@@ -454,10 +454,53 @@ def test_a_cut_off_start_is_not_forgotten_while_lsof_cannot_tell(
     [before] = rows(state)
     lsof = processes.LSOF
     misbehaving("lsof", "fails")
-    for command in (["stop"], ["cleanup", "--dry-run"], ["cleanup"]):
+    for command in (["stop"], ["cleanup", "--dry-run"], ["cleanup"], ["start"], ["restart"]):
         assert main(command) == 1
         assert "unknown service" in capsys.readouterr().err
         assert rows(state) == [before]
     monkeypatch.setattr(processes, "LSOF", lsof)
     assert main(["stop"]) == 0
     assert f"PID {unrecorded} listens" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("command", ["stop", "start"])
+def test_a_cut_off_start_is_not_forgotten_when_its_entry_cannot_be_removed(
+    worktree: Path,
+    state: Path,
+    unrecorded: int,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
+    [before] = rows(state)
+
+    def fail(_port: int) -> None:
+        raise PreviewError("no answer")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(tailscale, "remove_entry", fail)
+        assert main([command]) == 1
+    error = capsys.readouterr().err
+    assert f"The Serve entry on port {before.port} could not be removed. no answer" in error
+    assert f"PID {unrecorded} listens on its port {before.port}" in error
+    # So the retry that it suggests has something to work on.
+    assert rows(state) == [before]
+    assert main(["stop"]) == 0
+    assert f"PID {unrecorded} listens" in capsys.readouterr().err
+
+
+def test_a_start_that_fails_still_names_the_server_of_the_cut_off_one_before(
+    worktree: Path,
+    state: Path,
+    unrecorded: int,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("KANKAN_STATE_DIR", str(state))
+    (worktree / "node_modules" / ".bin" / "vite").write_text("#!/bin/sh\nexit 3\n")
+    assert main(["start"]) == 1
+    error = capsys.readouterr().err
+    assert "ended with exit code 3" in error
+    assert f"PID {unrecorded} listens on its port" in error
+    assert rows(state)[0].state == "stopped"
