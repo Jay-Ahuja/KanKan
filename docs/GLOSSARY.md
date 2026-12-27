@@ -10,7 +10,7 @@ One meaning per term. Code, UI copy, tests and docs all use these words. The gri
 | Serve entry | The Tailscale Serve rule that makes one port reachable on the tailnet | Not Funnel, which is public and never used |
 | stopped | Not running after `stop` or a reboot | Not crashed |
 | crashed | Its process ended without `stop` | Not stopped |
-| orphaned | Its worktree no longer exists | Avoid "stale" |
+| orphaned | Its worktree no longer exists, also when a new one has its path | Avoid "stale" |
 | leftovers | What a crashed, rebooted or cut-off preview leaves: its Serve entry and child processes | Not an orphaned preview |
 | previous log | The log of the server before the current one | Not the current log, which `logs` shows |
 | app folder | The folder inside a worktree that the server runs in: its top, unless `dir` says otherwise | Not the worktree |

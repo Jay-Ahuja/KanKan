@@ -5,6 +5,7 @@
 To let the user open the app you are working on, run `preview start` in its Git worktree and give them the HTTPS URL it prints. The URL opens on the user's own devices, and the server keeps running after your session ends. Don't start a dev server of your own for this.
 
 - `preview start` is safe to repeat: with a server already running it prints the same URL. Code changes show up by themselves. After changing dependencies, env files or `preview.toml`, run `preview restart`. It keeps the command and folder of the first start: after changing `command` or `dir`, run `preview stop`, then `preview start`.
+- After a crash or a restart of the Mac, `preview restart` starts it again with the same command and folder. `preview start` would forget a command given after `--`.
 - When it fails, do what its message says. It never installs dependencies: run the install command it prints.
 - If it doesn't recognise the project, give it the command: `preview start -- npm run dev -- --host {host} --port {port}`, or with `--hostname {host}` for Next.js. Type `{host}` and `{port}` as they are: `preview` fills in 127.0.0.1 and the port it picked. The server must listen there and nowhere else, and stay in the foreground. `preview.toml` in the repository can hold the command.
 - `preview logs -n 50` shows the server's output, `preview url` the URL, and `preview list` every preview on this Mac.

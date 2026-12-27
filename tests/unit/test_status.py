@@ -1,8 +1,13 @@
 """What `list` and `url` say about a preview, and when a worktree counts as gone."""
 
 import json
+import os
+import shlex
 import shutil
+import signal
 import subprocess
+import sys
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,8 +21,8 @@ from preview.errors import PreviewError
 from preview.processes import Identity, Process
 from preview.registry import open_registry
 from seed import add_preview
-from tests.fixtures.projects import add_worktree, git
-from tests.unit.conftest import rows
+from tests.fixtures.projects import FIXTURES, add_worktree, git
+from tests.unit.conftest import rows, running
 
 NO_SUCH_PID = 999_999  # macOS stops at 99998
 BEFORE_THE_RESTART = "2020-01-01T00:00:00+00:00"
@@ -206,11 +211,127 @@ def test_url_says_what_to_do_about_an_orphaned_or_crashed_preview(
         saved = add_preview(registry, worktree=str(worktree), **ended(now))
     assert main(["url", saved.id]) == 1
     error = capsys.readouterr().err
-    assert f"is crashed. To see why, run `preview logs {saved.id}`. Run `preview start`" in error
+    assert f"is crashed. To see why, run `preview logs {saved.id}`. To start it again" in error
     shutil.rmtree(worktree)
     assert main(["url", saved.id]) == 1
     error = capsys.readouterr().err
     assert f"is orphaned: its worktree {worktree} is gone. Run `preview cleanup`" in error
+
+
+def recreate(worktree: Path, repository: Path, server_started: str) -> None:
+    """Delete a worktree and make another one at the same path, in a later second than this."""
+    shutil.rmtree(worktree)
+    git(repository, "worktree", "prune")
+    while datetime.now(UTC).isoformat(timespec="seconds") <= server_started:
+        time.sleep(0.05)
+    add_worktree(repository, worktree, "feature/search")
+
+
+@pytest.mark.usefixtures("tailscale_config")
+def test_a_new_worktree_at_the_same_path_does_not_get_the_old_ones_server(
+    worktree: Path,
+    state: Path,
+    tmp_path: Path,
+    servers: list[subprocess.Popen[bytes]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    old = previews.start(state).preview
+    assert listed(capsys)[old.id]["status"] == "running"
+    assert old.process_started is not None
+    recreate(worktree, tmp_path / "shop", old.process_started)
+    os.chdir(worktree)  # the current folder was the deleted one
+    assert servers[0].poll() is None
+    item = listed(capsys)[old.id]
+    assert (item["status"], item["url"]) == ("orphaned", None)
+    assert main(["url"]) == 1
+    assert "is orphaned" in capsys.readouterr().err
+    # Its env files are gone too, so what must be masked in its log is unknown.
+    assert main(["logs"]) == 1
+    assert "could not be hidden" in capsys.readouterr().err
+    started = previews.start(state)
+    assert not started.already_running
+    assert started.preview.pid != old.pid
+    assert servers[0].poll() is not None
+    assert running(worktree)
+    item = listed(capsys)[started.preview.id]
+    assert (item["status"], item["branch"]) == ("running", "feature/search")
+    assert previews.start(state).already_running
+
+
+@pytest.mark.usefixtures("tailscale_config")
+def test_cleanup_ends_the_server_of_a_worktree_that_was_replaced(
+    worktree: Path,
+    state: Path,
+    tmp_path: Path,
+    servers: list[subprocess.Popen[bytes]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    old = previews.start(state).preview
+    assert main(["cleanup"]) == 0
+    assert "Nothing to clean up." in capsys.readouterr().out
+    assert old.process_started is not None
+    recreate(worktree, tmp_path / "shop", old.process_started)
+    assert main(["cleanup"]) == 0
+    assert "and stopped its processes" in capsys.readouterr().out
+    assert servers[0].poll() is not None
+    assert rows(state) == []
+
+
+@pytest.mark.usefixtures("tailscale_config", "servers")
+def test_a_running_preview_whose_folder_cannot_be_read_is_not_orphaned(
+    state: Path, tmp_path: Path, worktree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed = tmp_path / "closed"
+    inside = add_worktree(tmp_path / "shop", closed / "inside", "inside")
+    monkeypatch.chdir(inside)
+    preview = previews.start(state).preview
+    monkeypatch.chdir(worktree)
+    closed.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            inside.stat()
+        assert previews.status(preview) == "running"
+    finally:
+        closed.chmod(0o700)
+
+
+@pytest.mark.usefixtures("tailscale_config")
+@pytest.mark.parametrize("status", ["crashed", "stopped"])
+def test_url_advises_what_brings_a_preview_back_with_its_own_command(
+    worktree: Path,
+    state: Path,
+    servers: list[subprocess.Popen[bytes]],
+    capsys: pytest.CaptureFixture[str],
+    status: str,
+) -> None:
+    (worktree / "web").mkdir()
+    server = [sys.executable, str(FIXTURES / "vite.py"), "dev", "--host", "{host}"]
+    first = previews.start(state, [*server, "--port", "{port}"], "web").preview
+    if status == "crashed":
+        os.killpg(servers[0].pid, signal.SIGKILL)
+        servers[0].wait()
+    else:
+        previews.stop(state)
+    assert main(["url"]) == 1
+    error = capsys.readouterr().err
+    assert f"{first.id} is {status}." in error
+    advice = f"preview restart {first.id}"
+    assert error.rstrip().endswith(f"To start it again, run `{advice}`.")
+    assert main(shlex.split(advice)[1:]) == 0
+    [row] = rows(state)
+    assert (row.state, row.command, row.app_dir) == ("running", first.command, "web")
+    assert running(worktree / "web")
+
+
+def test_url_of_a_starting_preview_never_advises_restart(
+    worktree: Path, state: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A start may still be busy with it: `start` waits for that one, `restart` would undo it.
+    with open_registry(state) as registry:
+        saved = add_preview(registry, worktree=str(worktree), state="starting")
+    assert main(["url", saved.id]) == 1
+    error = capsys.readouterr().err
+    assert f"{saved.id} is starting. Run `preview start` in its worktree." in error
 
 
 @pytest.mark.usefixtures("tailscale_config", "servers")

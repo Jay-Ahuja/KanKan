@@ -275,6 +275,8 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 69 | How are agent files backed up? | Once, as `<name>.before-preview` next to the file, before the section is first added. That copy is never overwritten. | agent (unattended) |
 | 70 | Something else is in the installer's place, or a marker is missing or doubled? | Install and uninstall fail before changing anything, and name the file. | agent (unattended) |
 | 71 | How is the installer run? | With `./install.sh`, as the README says. `sh install.sh` does the same, also when the file isn't executable. | agent (unattended) |
+| 72 | A worktree was deleted and another one made at its path, while its server still runs? | The old preview is orphaned (decision 60): `list` and `url` say so, `cleanup` removes it, and `start` ends the old server and launches one for the new worktree. Noticed by the folder being newer than the server. | agent (unattended) |
+| 73 | What does `url` suggest for a stopped or crashed preview? | `preview restart <id>`, because it keeps a command or folder given on the command line. `start` still works, as decision 2 says, but picks the command anew. | agent (unattended) |
 
 ## Open questions
 

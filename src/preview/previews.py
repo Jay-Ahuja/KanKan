@@ -219,7 +219,9 @@ def look(previews: Sequence[Preview]) -> list[Seen]:
     return [
         Seen(
             preview,
-            "orphaned" if branch is None else state,
+            "orphaned"
+            if branch is None or (preview.id in alive and _is_replaced(preview))
+            else state,
             branch or preview.branch,
             sum(p.memory for p in now if p.identity.group == preview.process_group)
             if preview.id in alive
@@ -238,6 +240,20 @@ def _current_branch(preview: Preview) -> str | None:
     """None if its worktree is gone."""
     path = Path(preview.worktree)
     return None if git.is_gone(path) else git.branch_at(path) or preview.branch
+
+
+def _is_replaced(preview: Preview) -> bool:
+    """Whether a running server's worktree was deleted, and its path now has a newer folder.
+
+    The server still works in the deleted one, so it isn't that of the new worktree.
+    """
+    try:
+        created = Path(preview.worktree).stat().st_birthtime
+    except OSError:
+        return False  # unknown, and `cleanup` acts on the answer
+    # Whole seconds, as in the record.
+    moment = datetime.fromtimestamp(int(created), UTC).isoformat()
+    return preview.process_started is not None and moment > preview.process_started
 
 
 def _alive(previews: Iterable[Preview], now: Iterable[Process]) -> set[str]:
@@ -264,7 +280,7 @@ def _states(previews: Sequence[Preview], now: Sequence[Process]) -> list[str]:
 def secrets(preview: Preview) -> frozenset[str]:
     """The env file values that nothing printed about a preview may show."""
     worktree = Path(preview.worktree)
-    if git.is_gone(worktree):
+    if status(preview) == "orphaned":
         raise PreviewError(f"Its worktree {worktree} is gone, and its settings with it.")
     return settings.environment(
         worktree, Path(preview.repository_path), settings.load(worktree)

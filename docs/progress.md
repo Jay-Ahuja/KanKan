@@ -14,11 +14,13 @@ Milestone 4: `list` tells running, starting, stopped (also by a reboot), crashed
 
 Milestone 5: `./install.sh` installs or upgrades the command for this account and adds a section on `preview` to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`; `--uninstall` reverses that and refuses while previews run. Tested in temporary home folders only. Two worktrees of one repository run at once through real URLs, and stopping one leaves the other running: proven with a Vite sample and with a temporary clone of daydreamer.
 
+Review of the whole branch: a new worktree at a deleted one's path no longer gets the old server, and `url` suggests `preview restart` for a stopped or crashed preview, which keeps its command. Four nits were left: at the cap, `cleanup` isn't suggested for a start that was cut off, and Git runs inside a registry transaction; `cleanup` prints no report when TERM or HUP ends it; `stop` says "had already ended" of a start that was cut off.
+
 ## In progress
 
 ## Blockers / known bugs
 
-None known.
+- A test that can fail by chance, seen once on 2026-12-26: `test_a_server_that_could_not_be_recorded_is_ended_with_its_children[True]` waits until `server.pid` exists, not until it has its content, so it can read an empty file. The app isn't wrong. Waiting for the content fixes it.
 
 ## Next step
 
@@ -39,4 +41,4 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 
 ## Last checked
 
-2026-12-26: `make check` (319 unit tests), `make e2e` (39 tests), `make live` (12 tests), run one after the other. All passed with no warnings. CI has not run yet: nothing has been pushed.
+2026-12-26: `make check` (325 unit tests) and `make e2e` (39 tests), run one after the other. All passed with no warnings. `make live` (12 tests) passed before the fixes of the whole-branch review, and wasn't run again. CI has not run yet: nothing has been pushed.

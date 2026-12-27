@@ -34,7 +34,7 @@ After installing, ask Codex to run `preview list`: it must ask you for permissio
 
 `start`, `url` and `list` take `--json`. Memory is in bytes there.
 
-A preview is `running`, `starting`, `stopped`, `crashed` (its server ended by itself) or `orphaned` (its worktree is gone). After a restart of the Mac all are stopped, until `preview start`.
+A preview is `running`, `starting`, `stopped`, `crashed` (its server ended by itself) or `orphaned` (its worktree is gone). After a restart of the Mac all are stopped. `preview restart` starts a stopped or crashed one again with the same command; `preview start` picks the command anew.
 
 Logs are in `~/.local/state/preview/logs`: the current one of each preview and, as `<id>.previous.log`, the one before. `start` and `cleanup` cut a log over 20 MB down to its last 10 MB.
 

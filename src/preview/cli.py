@@ -179,11 +179,16 @@ def _url(preview_id: str | None, as_json: bool) -> int:
             f"{preview.id} is orphaned: its worktree {preview.worktree} is gone. "
             "Run `preview cleanup` to remove it."
         )
+    if seen.status == "starting":
+        # Not `restart`: that would end the server once the start in progress is done.
+        raise PreviewError(f"{preview.id} is starting. Run `preview start` in its worktree.")
     if seen.status != "running":
         # First the log: `logs` shows that of the latest start only.
         hint = f" To see why, run `preview logs {preview.id}`." if seen.status == "crashed" else ""
+        # Not `start`: that would forget a command or folder given on the command line.
         raise PreviewError(
-            f"{preview.id} is {seen.status}.{hint} Run `preview start` in its worktree."
+            f"{preview.id} is {seen.status}.{hint} "
+            f"To start it again, run `preview restart {preview.id}`."
         )
     url = tailscale.tailnet().url(preview.port)
     print(json.dumps(_details(preview, seen.status, url, seen.branch)) if as_json else url)
