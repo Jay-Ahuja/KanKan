@@ -5,7 +5,7 @@ paths:
   - "pyproject.toml"
 ---
 
-Test observable behaviour, failure paths and regressions. Keep tests deterministic; never weaken an assertion to make it pass.
+Test observable behaviour, failure paths and regressions. Keep tests deterministic: fix one that fails by chance as soon as its cause is known, never just note it. When waiting for a file, wait for its content. Never weaken an assertion to make it pass.
 
 **Test first, and prove every check can fail.** For behaviour and bug fixes, write the test first and watch it fail for the right reason (red), make it pass (green), then refactor. Red only proves a test fails _now_: while a feature is missing, a test that passes with half of it broken is red too. So:
 

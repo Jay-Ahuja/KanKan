@@ -17,7 +17,7 @@ Example: Next.js (App Router) + TypeScript + Tailwind + shadcn/ui, Postgres via 
 
 - `src/kankan/`: the CLI. `cli.py` parses arguments and prints; `previews.py` starts, finds, restarts and stops previews, using `git.py` (current worktree), `settings.py` (`kankan.toml`, env files, masking their values), `frameworks.py` (which command, and what must be installed first), `ports.py` (free port), `processes.py` (launch, proof of identity, who listens, signals: the only place that signals recorded processes) and `tailscale.py` (every `tailscale` call), and works out their status; `logs.py` reads, follows, rotates and trims logs; `cleanup.py` removes orphaned previews, leftovers and logs of no preview; `locks.py` makes commands wait for each other; `config.py` reads the machine settings (the cap); `registry.py` owns the SQLite file and its migrations; `paths.py` finds the state folder; `PreviewError` in `errors.py` is any failure shown to the user.
 - `install.sh` checks the Python version and runs `scripts/install.py`, which installs, upgrades and uninstalls. It first checks everything, then has `build.py` make a copy next to the installed one and swaps them. `scripts/agent-instructions.md` is the text it puts between the markers in the agent files.
-- `scripts/`: `build.py` makes the runnable copy in `dist/`, and for the installer; `seed.py` adds sample previews and holds `add_preview`, which tests use.
+- `scripts/`: `build.py` makes the runnable copy in `dist/`, and for the installer; `seed.py` adds sample previews and holds `add_preview`, which tests use; `run_tests.py` runs the unit tests in groups, side by side.
 - `tests/unit/`: in-process tests. `tests/e2e/`: runs `dist/bin/kankan`. `tests/live/`: real Tailscale, only with `make live`.
 - `tests/fixtures/`: `tailscale.py`, the stand-in `tailscale`, which answers only commands whose real output has been read; `vite.py`, a stand-in dev server for Vite, Next.js and custom commands; `projects.py`, temporary repositories and worktrees.
 
@@ -64,8 +64,9 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - Git sets `GIT_DIR` and `GIT_WORK_TREE` for its hooks and aliases, and then every folder looks like that one worktree. `git.py` removes them.
 - `git rev-parse` ends with 128 for a folder that is no worktree and for a config it can't read. Only the message tells them apart, so `git.py` sets `LC_ALL=C`.
 - `lsof` still gives the old path of a working folder that was deleted, so children of an orphaned preview can be proven ours.
-- Run `make test`, `make e2e` and `make live` one after the other. All use ports from 3000, and one that is taken for a moment ended react-scripts in a live test: it gave up with exit code 0, and by the time `start` looked, the port was free again, so no other port was tried. `make e2e` and `make live` also both replace `dist/`.
-- A shell script starts background jobs (`&`) with Ctrl-C ignored, and tests inherit that: those that send it then fail. Start test groups side by side from Python instead.
+- Run `make e2e` and `make live` one after the other; `make test` may run next to `make e2e`. Those two use ports from 3000, and one that is taken for a moment ended react-scripts in a live test: it gave up with exit code 0, and by the time `start` looked, the port was free again, so no other port was tried. They also both replace `dist/`.
+- A shell script starts background jobs (`&`) with Ctrl-C ignored, and tests inherit that: those that send it then fail. `scripts/run_tests.py` undoes it for the unit tests.
+- `_uninterrupted` holds Ctrl-C back in its own thread only. `kankan` has one, but pytest-xdist's workers have two, so four tests fail there. `make test` uses separate processes instead.
 - Python's stdout follows the locale, and without one it can refuse arrows and the like, which dev servers print. `logs` writes UTF-8 bytes itself.
 
 ## Assumptions

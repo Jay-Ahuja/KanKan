@@ -14,7 +14,7 @@ Milestone 4: `list` tells running, starting, stopped (also by a reboot), crashed
 
 Milestone 5: `./install.sh` installs or upgrades the command for this account and adds a section on `kankan` to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`; `--uninstall` reverses that and refuses while previews run. Tested in temporary home folders only. Two worktrees of one repository run at once through real URLs, and stopping one leaves the other running: proven with a Vite sample and with a temporary clone of daydreamer.
 
-Review of the whole branch: a new worktree at a deleted one's path no longer gets the old server, and `url` suggests `kankan restart` for a stopped or crashed preview, which keeps its command. Four nits were left: at the cap, `cleanup` isn't suggested for a start that was cut off, and Git runs inside a registry transaction; `cleanup` prints no report when TERM or HUP ends it; `stop` says "had already ended" of a start that was cut off.
+Review of the whole branch: a new worktree at a deleted one's path no longer gets the old server, and `url` suggests `kankan restart` for a stopped or crashed preview, which keeps its command.
 
 Renamed to KanKan on 2026-12-27, before the first install: the command, `kankan.toml`, all folders, the markers and the Python package. A server it manages is still called a preview.
 
@@ -24,7 +24,12 @@ Installed on this Mac with `./install.sh` on 2026-12-27: `kankan` is on the PATH
 
 ## Blockers / known bugs
 
-None known.
+All small, from the review of the whole branch:
+
+- `cleanup` prints no report when TERM or HUP ends it. Its test only imitates Ctrl-C.
+- At the cap, `start` doesn't suggest `cleanup` when a listed preview is a start that was cut off.
+- `stop` says "had already ended" of a start that was cut off, although its server may still run.
+- At the cap, Git can run inside a registry transaction. If it hangs, other commands fail after 10 seconds.
 
 ## Next step
 
@@ -33,15 +38,17 @@ All milestones of the spec are built. What is left is by hand, because no agent 
 1. Ask Codex to run `kankan list`, and check that it asks to run it outside its sandbox (spec decision 30).
 2. Open one preview's URL on the iPhone and one on the MacBook.
 
-After that, run: `/callista:retro`. It hasn't run yet.
+After that, run: `/callista:debug cleanup prints no report when TERM or HUP ends it`
 
 ## Maintenance
 
 Written by /callista:retro and /callista:architecture-review when they run. Copied unchanged by /callista:handoff.
 
-- `/callista:retro`: not run yet
+- `/callista:retro`: 2026-12-27, at 6351b90, after milestone 5 and the rename to KanKan
 - `/callista:architecture-review`: not run yet
 
 ## Last checked
 
-2026-12-27, after the rename: format, lint, types and all 325 unit tests, `make e2e` (39 tests) and `make live` (12 tests). All passed with no warnings, and the Tailscale Serve entries were the same afterwards. CI runs on pull requests only, and there hasn't been one yet.
+2026-12-27, after the retro: `make check` (325 unit tests) and `make e2e` (39 tests), side by side, all passed.
+
+Before that, after the rename: format, lint, types and all 325 unit tests, `make e2e` (39 tests) and `make live` (12 tests). All passed with no warnings, and the Tailscale Serve entries were the same afterwards. CI runs on pull requests only, and there hasn't been one yet.

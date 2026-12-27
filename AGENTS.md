@@ -8,7 +8,7 @@ Template: https://github.com/Jay-Ahuja/callista v4.1.0
 
 - Install: `make install` (creates `.venv` and turns on the pre-commit check)
 - Run from source: `make run ARGS="list"` (uses the development registry in `.kankan-dev`, never the real one)
-- Test (unit): `make test`
+- Test (unit): `make test` (groups side by side) · one file: `.venv/bin/pytest tests/unit/test_logs.py`
 - Test (browser/e2e): `make e2e` (builds first; runs the built command with a temporary state folder and a stand-in `tailscale`)
 - Test (live): `make live` (**uses this Mac's real Tailscale**; never part of the other commands or CI)
 - Screenshots for review: none, this app has no web interface. Show the command's output instead.
@@ -64,7 +64,7 @@ Claude Code loads these by itself. In any other agent, read the file before you 
 
 ## Context index
 
-- docs/progress.md: current state, next step
+- docs/progress.md: current state, next step. Record only results of finished runs, and never what Git shows (pushed, merged). When a Next step is done outside a skill, update it in the same turn.
 - docs/architecture.md: stack, structure, data flow, **Gotchas**, **Assumptions**, decisions
 - docs/specs/: approved specs from /callista:interview. When one covers the work, it is the source of truth for scope.
 - docs/GLOSSARY.md: one meaning per domain term. Use these words in code, UI copy and tests.

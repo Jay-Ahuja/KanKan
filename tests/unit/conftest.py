@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from kankan import processes
+from kankan import ports, processes
 from kankan.registry import Preview, open_registry
 from tests.fixtures import tailscale
 from tests.fixtures.projects import add_worktree, make_repository, write_program
@@ -26,6 +26,9 @@ def no_real_user_state(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def tailscale_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Put the stand-in tailscale on PATH. Returns the file it answers from, and changes."""
+    # Every start needs this fixture. scripts/run_tests.py gives each group its own ports.
+    if first := os.environ.get("TEST_PORTS_FROM"):
+        monkeypatch.setattr(ports, "PORTS", range(int(first), ports.PORTS.stop))
     path = tmp_path / "tailscale.json"
     tailscale.write_config(path)
     write_program(tmp_path / "bin" / "tailscale", "tailscale.py")

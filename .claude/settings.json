@@ -17,6 +17,7 @@
       "Skill(callista:explain-code *)",
       "Bash(make check)",
       "Bash(make test)",
+      "Bash(.venv/bin/pytest:*)",
       "Bash(make e2e)",
       "Bash(make live)",
       "Bash(make build)",

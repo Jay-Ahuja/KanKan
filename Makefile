@@ -14,8 +14,9 @@ install:
 
 check: format-check lint typecheck test
 
+# In groups, side by side. One file: .venv/bin/pytest tests/unit/test_logs.py
 test:
-	$(BIN)/pytest tests/unit
+	$(BIN)/python scripts/run_tests.py
 
 # Runs the built copy with a temporary state folder and a stand-in tailscale.
 e2e: build
