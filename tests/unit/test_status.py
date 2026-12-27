@@ -162,6 +162,31 @@ def test_a_worktree_that_git_cannot_read_is_not_gone(worktree: Path, tmp_path: P
         closed.chmod(0o700)
 
 
+@pytest.mark.parametrize("reason", ["closed", "moved", "damaged"])
+def test_a_worktree_whose_repository_cannot_be_opened_is_not_gone(
+    worktree: Path, tmp_path: Path, reason: str
+) -> None:
+    repository = tmp_path.resolve() / "shop"
+    looked_at = worktree
+    if reason == "closed":
+        (repository / ".git").chmod(0)
+    elif reason == "moved":
+        repository.rename(repository.with_name("elsewhere"))
+    else:
+        looked_at = repository  # its .git is a folder, no file
+        (repository / ".git" / "HEAD").unlink()
+    try:
+        refused = subprocess.run(
+            ["git", "-C", str(looked_at), "rev-parse"], capture_output=True, text=True
+        )
+        # The same message as for a folder that is no worktree at all.
+        assert "not a git repository" in refused.stderr
+        assert not preview_git.is_gone(looked_at)
+    finally:
+        if reason == "closed":
+            (repository / ".git").chmod(0o700)
+
+
 def test_inside_a_git_hook_other_worktrees_are_still_recognised(
     worktree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

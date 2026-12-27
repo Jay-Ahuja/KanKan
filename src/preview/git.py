@@ -49,7 +49,27 @@ def is_gone(path: Path) -> bool:
         return True
     except OSError:
         return False
-    return "not a git repository" in result.stderr
+    # Git also says this when it can't open a repository, or when the main checkout was moved.
+    return "not a git repository" in result.stderr and _is_unregistered(path)
+
+
+def _is_unregistered(path: Path) -> bool:
+    """Whether a folder has no `.git`, or one that its repository, which is there, dropped."""
+    link = path / ".git"
+    try:
+        # In a worktree this is a file: `gitdir: <repository>/.git/worktrees/<name>`.
+        entry = path / link.read_text().strip().removeprefix("gitdir: ")
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+    try:
+        entry.stat()
+    except FileNotFoundError:
+        return entry.parent.parent.is_dir()
+    except OSError:
+        return False
+    return False
 
 
 def branch_at(folder: Path) -> str | None:

@@ -33,4 +33,4 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 
 ## Last checked
 
-2026-12-26: `make check` (278 unit tests), `make e2e` (37 tests), `make live` (10 tests). All passed with no warnings. CI has not run yet: nothing has been pushed.
+2026-12-26: `make check` (285 unit tests), `make e2e` (37 tests), `make live` (10 tests). All passed with no warnings. CI has not run yet: nothing has been pushed.

@@ -232,14 +232,18 @@ def _logs(preview_id: str | None, count: int, follow: bool) -> int:
 
 
 def _cleanup(dry_run: bool) -> int:
-    report = cleanup.cleanup(state_dir(), dry_run)
-    for line in report.done:
-        print(line)
+    report = cleanup.Report()
+    try:
+        cleanup.cleanup(state_dir(), dry_run, report)
+    finally:
+        # Also when it was cut off: this can't be found out afterwards.
+        for line in report.done:
+            print(line)
+        _print_warnings(report.warnings)
+        for problem in report.problems:
+            print(f"preview: {problem}", file=sys.stderr)
     if not report.done and not report.problems:
         print("Nothing to clean up.")
-    _print_warnings(report.warnings)
-    for problem in report.problems:
-        print(f"preview: {problem}", file=sys.stderr)
     return 1 if report.problems else 0
 
 

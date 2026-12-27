@@ -124,8 +124,11 @@ def start(
         # "starting" can only be left by a start that was killed: a live one holds the lock.
         if existing and status(existing) == "running":
             _restore_entry(registry, existing.port)
-            logs.trim(logs.of(state_dir, existing.id)[0])
             warnings = _ignored(worktree, existing, command, app_dir)
+            try:
+                logs.trim(logs.of(state_dir, existing.id)[0])
+            except PreviewError as error:
+                warnings += (str(error),)  # the preview works all the same
             current = replace(existing, branch=worktree.branch)
             return Started(current, tailnet.url(existing.port), True, warnings)
         _require_room(registry, worktree)

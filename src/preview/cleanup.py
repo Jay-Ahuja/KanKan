@@ -17,12 +17,13 @@ class Report:
     problems: list[str] = field(default_factory=list)
 
 
-def cleanup(state_dir: Path, dry_run: bool = False) -> Report:
+def cleanup(state_dir: Path, dry_run: bool = False, report: Report | None = None) -> Report:
     """Clean up after orphaned, crashed and cut-off previews, and tidy the logs.
 
-    A problem with one preview doesn't keep the others from being cleaned.
+    A problem with one preview doesn't keep the others from being cleaned. A caller that passes
+    its own report still has what was done when this is interrupted.
     """
-    report = Report()
+    report = report or Report()
     with open_registry(state_dir) as registry:
         for seen in previews.look(registry.all()):
             preview = seen.preview

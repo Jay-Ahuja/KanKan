@@ -1,7 +1,9 @@
 """Cleanup's failure paths and races. tests/e2e/test_cleanup.py covers the usual cases."""
 
+import contextlib
 import json
 import shutil
+import sqlite3
 import subprocess
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -15,7 +17,7 @@ import pytest
 from preview import logs, previews, processes
 from preview.cleanup import cleanup
 from preview.cli import main
-from preview.registry import Preview, Registry, open_registry
+from preview.registry import FILE_NAME, Preview, Registry, open_registry
 from seed import add_preview
 from tests.fixtures.projects import add_worktree
 from tests.fixtures.tailscale import NAME, SERVE_STATUS, add_entry, write_config
@@ -222,6 +224,49 @@ def test_logs_of_no_preview_are_deleted_and_other_files_stay(
     current.with_name("folder.log").mkdir()
     assert main(["cleanup"]) == 1
     assert "Can't delete the log" in capsys.readouterr().err
+
+
+def test_no_preview_can_be_recorded_while_stray_logs_are_deleted(
+    worktree: Path, state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A start with the ID of a deleted log could otherwise lose its new one.
+    add_ended(state, worktree, **STOPPED)
+    stray, _ = logs.of(state, "gone")
+    stray.write_text("text\n")
+    delete = logs.delete
+    refused = []
+
+    def record_then_delete(log: Path) -> None:
+        with contextlib.closing(sqlite3.connect(state / FILE_NAME, timeout=0)) as other:
+            with pytest.raises(sqlite3.OperationalError, match="locked") as failure:
+                other.execute("BEGIN IMMEDIATE")
+            refused.append(failure)
+        delete(log)
+
+    monkeypatch.setattr(logs, "delete", record_then_delete)
+    cleanup(state)
+    assert len(refused) == 1
+    assert not stray.exists()
+
+
+def test_an_interrupted_cleanup_still_says_what_it_did(
+    worktree: Path,
+    state: Path,
+    tailscale_config: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    preview = add_ended(state, worktree)
+
+    def interrupt(_state_dir: Path) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(logs, "folder", interrupt)
+    monkeypatch.setattr(logs, "of", lambda *_args: ())
+    assert main(["cleanup"]) == 130
+    output = capsys.readouterr()
+    assert output.out == f"Cleared what was left of {preview.id}, which had crashed.\n"
+    assert output.err == "preview: Interrupted.\n"
 
 
 @pytest.mark.usefixtures("tailscale_config", "servers")

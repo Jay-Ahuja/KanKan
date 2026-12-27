@@ -107,9 +107,8 @@ def read(
             # Look before reading: what the old server wrote until then is still read below.
             replaced = _is_replaced(log, file)
             if os.fstat(file.fileno()).st_size < file.tell():
-                # Trimmed. What is left was printed before.
-                file.seek(0, os.SEEK_END)
-                rest = b""
+                # Trimmed. What is left was printed before, except for an unfinished last line.
+                rest = _end_of(file, 0).rpartition(b"\n")[2]
             # A line is printed once it is whole: half a secret wouldn't be recognised.
             *lines, rest = (rest + file.read()).split(b"\n")
             if replaced and rest:

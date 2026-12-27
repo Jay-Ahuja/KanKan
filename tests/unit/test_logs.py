@@ -109,6 +109,22 @@ def test_following_goes_on_after_a_trim_without_repeating_anything(
     assert until_interrupted(logs.read(log, 1, True, no_secrets)) == ["three", "four"]
 
 
+def test_a_secret_split_by_a_trim_stays_hidden(
+    log: Path, between_looks: Script, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(logs, "LIMIT", 24)
+
+    def trim() -> None:
+        logs.trim(log)
+        assert log.read_text() == "key=super"
+
+    between_looks(
+        lambda: append(log, "line four\nkey=super"), trim, lambda: append(log, "secret\n")
+    )
+    found = until_interrupted(logs.read(log, 0, True, lambda: {"supersecret"}))
+    assert found == ["line four", "key=***"]
+
+
 def test_following_goes_on_with_the_log_of_a_new_server_and_hides_its_secrets(
     state: Path, log: Path, between_looks: Script
 ) -> None:
@@ -192,6 +208,20 @@ def test_start_keeps_the_previous_log_and_trims_what_is_too_long(
     assert previous.read_text() == "third text\n" * 4
     assert (previous.stat().st_mode & 0o777) == 0o600
     previews.stop(state)
+
+
+@pytest.mark.usefixtures("tailscale_config", "servers")
+def test_a_log_that_cannot_be_trimmed_is_only_a_warning_for_a_running_preview(
+    worktree: Path, state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = previews.start(state)
+    logs.of(state, first.preview.id)[0].chmod(0o400)
+    monkeypatch.setattr(logs, "LIMIT", 5)
+    second = previews.start(state)
+    assert (second.url, second.already_running) == (first.url, True)
+    [warning] = second.warnings
+    assert "Can't trim the log" in warning
+    monkeypatch.undo()
 
 
 @pytest.mark.usefixtures("tailscale_config", "servers")
