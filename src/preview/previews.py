@@ -7,6 +7,7 @@ import ipaddress
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import time
@@ -90,7 +91,16 @@ def _plan(
     else:
         given = shlex.join(command) if command else chosen.command
         app = frameworks.choose(worktree.path, folder, given, environment.variables)
+    _require_program(app, folder, environment.variables.get("PATH", os.environ.get("PATH")))
     return _Plan(app, folder, environment, chosen.ready_path, ready_timeout or chosen.ready_timeout)
+
+
+def _require_program(app: App, folder: Path, search_path: str | None) -> None:
+    """Fail if the command's program can't be found where the launch will look for it."""
+    name = shlex.split(app.command)[0]
+    if shutil.which(str(folder / name) if "/" in name else name, path=search_path) is None:
+        place = folder if "/" in name else "any folder of PATH"
+        raise PreviewError(f"Can't run {name}: there is no such program in {place}.")
 
 
 def start(
@@ -122,8 +132,9 @@ def _ignored(
 ) -> tuple[str, ...]:
     """Say so when a start asks for something else than what is already running."""
     same_command = not command or list(command) == shlex.split(running.command)
+    # Not checked any further: a folder that is ignored may as well be missing.
     same_folder = not app_dir or (
-        settings.app_folder(worktree.path, app_dir) == worktree.path / running.app_dir
+        (worktree.path / app_dir).resolve() == worktree.path / running.app_dir
     )
     if same_command and same_folder:
         return ()
@@ -411,7 +422,7 @@ def _launch(
         else:
             # Nothing that is provably ours is left. Whoever still listens there is someone else,
             # or a server that the command moved out of its process group.
-            left = processes.listening_since(preview.port, launched_at) if process else []
+            left = processes.left_listening(preview.port, launched_at, Path(preview.worktree))
             if left:
                 problems.append(
                     f"It seems to have left a server on port {preview.port} in the background: "
@@ -553,8 +564,13 @@ def _ended_early(code: int) -> PreviewError:
 
 def _last_lines(log: Path, secrets: Collection[str]) -> str:
     # Masked first: a secret can span lines.
-    text = settings.mask(log.read_text(errors="replace"), secrets)
-    lines = text.splitlines()[-LOG_LINES_ON_FAILURE:]
+    text = log.read_text(errors="replace")
+    masked = settings.mask(text, secrets)
+    lines = masked.splitlines()[-LOG_LINES_ON_FAILURE:]
+    if masked != text:
+        lines.append(
+            f"(*** stands for values from env files. The whole log, with those values: {log})"
+        )
     return "\n".join(["Last log lines:", *lines]) if lines else "Its log is empty."
 
 

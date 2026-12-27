@@ -4,6 +4,7 @@ Values from env files are secrets. They go to the server and nowhere else, so no
 repeats any part of an env file.
 """
 
+import json
 import re
 import shlex
 import tomllib
@@ -21,7 +22,7 @@ NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 # One `NAME=value` of an env file. Quoted values can span lines, and only a comment may follow.
 ASSIGNMENT = re.compile(
     rf"""
-    [ \t]* (?:export[ \t]+)? (?P<name>{NAME.pattern}) [ \t]* = [ \t]*
+    [ \t]* (?:export[ \t]+)? (?P<name>{NAME.pattern}) [ \t]* = [ \t]*+
     (?:
         (?: '(?P<single>[^']*)' | "(?P<double>(?:[^"\\]|\\.)*)" ) [ \t]* (?:\#[^\n]*)?
         | (?P<plain>(?!['"])[^\n]*)
@@ -109,7 +110,7 @@ def _is_command(value: object) -> bool:
     if not isinstance(value, str) or not _is_text(value):
         return False
     try:
-        return bool(shlex.split(value))
+        return bool(shlex.split(value)[0])
     except ValueError:  # a quote that is never closed
         return False
 
@@ -196,10 +197,21 @@ def _value(found: re.Match[str]) -> str:
 
 
 def mask(text: str, secrets: Collection[str]) -> str:
-    """Replace secret values. Short ones, such as `1`, only where they stand alone."""
-    for secret in sorted(filter(str.strip, secrets), key=len, reverse=True):
-        pattern = re.escape(secret)
-        if len(secret) < 8:
-            pattern = rf"(?<!\w){pattern}(?!\w)"
-        text = re.sub(pattern, "***", text)
-    return text
+    """Replace secret values, also a single line of one, and as JSON or Python would escape it."""
+    parts = {part for secret in secrets for part in (secret, *secret.splitlines())}
+    forms = {
+        form
+        for part in parts
+        if part.strip()
+        for form in (
+            part,
+            json.dumps(part)[1:-1],
+            json.dumps(part, ensure_ascii=False)[1:-1],
+            repr(part)[1:-1],
+        )
+    }
+    if not forms:
+        return text
+    # Longest first, or part of a longer value would stay.
+    longest_first = sorted(forms, key=len, reverse=True)
+    return re.sub("|".join(map(re.escape, longest_first)), "***", text)

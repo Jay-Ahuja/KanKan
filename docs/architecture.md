@@ -32,9 +32,9 @@ Three things keep commands that run at the same moment apart, always taken in th
 
 macOS drops a lock when its command ends, even when it is killed. So a record that says `starting` while its lock is free was left by a killed start, and the next `start` replaces it.
 
-Before anything is stopped or reserved, `start` and `restart` make a plan (`_plan` in `previews.py`): `preview.toml`, the app folder, the variables, the command and whether its dependencies are there. `restart` takes the command and folder from the registry and reads the rest again.
+Before anything is stopped or reserved, `start` and `restart` make a plan (`_plan` in `previews.py`): `preview.toml`, the app folder, the variables, the command and whether its program and dependencies are there. `restart` takes the command and folder from the registry and reads the rest again.
 
-`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers, `lsof` shows that its process group listens on that port and on loopback addresses only, and the Serve entry exists. If anything still uses the port after a failed start was undone, that is another program, and up to three more ports are tried; unless it started after our launch, because then it is probably our own server gone to the background, which is only reported. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder. These signals wait while a server is being ended, so a second one can't cut off the undo. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
+`start` records the preview as `starting` before launching, adds its PID, group and start time right after, and marks it `running` once the server answers, `lsof` shows that its process group listens on that port and on loopback addresses only, and the Serve entry exists. If anything still uses the port after a failed start was undone, that is another program, and up to three more ports are tried; unless it started after our launch and works in the worktree or in `/`, because then it is probably our own server gone to the background, which is only reported. Any failure, Ctrl-C, TERM or HUP ends the server, removes the entry and marks it `stopped`. The server's output goes to `logs/<id>.log` in the state folder. These signals wait while a server is being ended, so a second one can't cut off the undo. If an undo or stop can't finish, the record keeps its state and PID, and the next `start` or `stop` tries again.
 
 ## Gotchas
 
@@ -53,6 +53,7 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - A program inherits blocked signals. `_uninterrupted` in `previews.py` uses that to shield `ps` and `tailscale` from Ctrl-C, but a server launched inside it would ignore TERM.
 - `lsof` escapes letters outside ASCII in paths unless `LC_CTYPE` is UTF-8.
 - Next.js 16.5.3 answers a live-reload connection from a refused origin by hanging up, which Tailscale turns into 502, and never answered one to a bare `/_next/webpack-hmr`. The live test takes the path from the page's scripts and the `id` from the page, which works.
+- `lsof -p ""` lists every process instead of none.
 - `str.format` fails on a command with other braces, such as JSON. `_launch` replaces `{port}` and `{host}` only.
 - The exceptions of `UnicodeDecodeError` and the like quote what they couldn't read. `settings.py` raises `from None` for env files.
 
@@ -62,9 +63,11 @@ True today, will break later. /callista:handoff raises these when the next step 
 <!-- e.g. "'Today' is the server's local date: fine locally, wrong on a UTC server. Breaks at: deploy." -->
 
 - A server's listeners are checked once, when it first answers. One that opens another port later, or a UDP port, isn't noticed. Breaks at: a dev server that does.
-- A server's processes stay in the process group they were launched in. Checked in milestone 3 for commands that go to the background: `start` fails and names the PID when that server already listens. One that starts to listen only after its command ended isn't seen, and a helper process that leaves the group of a healthy server isn't ended by `stop`. Breaks at: a command that does either.
+- A server's processes stay in the process group they were launched in. Checked in milestone 3 for commands that go to the background: `start` fails and names the PID when that server already listens and works in the worktree or in `/`. One that works elsewhere is taken for another program, so more ports are tried. One that starts to listen only after its command ended isn't seen, and a helper process that leaves the group of a healthy server isn't ended by `stop`. Breaks at: a command that does either.
 - A restarted server inherits the environment of the shell that ran `restart`, not that of the first start. Breaks at: agents with different environments.
 - Create React App was never run for real: react-scripts isn't an approved package for sample apps. Its command, HOST and PORT, and the hostname rule for `proxy` come from its source (react-scripts 5.0.1). Breaks at: the first Create React App project.
+- Masking knows whole env file values, whole lines of them, and their JSON and Python escapes. A server that prints another part, such as the password inside a database URL, shows it. Breaks at: the first such error message.
+- The Next.js origin check runs only when the app folder's own package.json lists `next`. Breaks at: a custom command started from the top of a monorepo, which gets no warning.
 - A framework's own files can still load variables: Next.js, Vite and Create React App read `.env` files in the worktree by themselves. `preview` neither sees nor masks those values.
 - The Serve lock only covers `preview` commands. Someone else running `tailscale serve` in the moment between our check and our change isn't seen. Untested.
 - A start killed with KILL between recording the port and recording the PID leaves a `starting` record without a process. It counts towards the cap until that worktree's next `start`, `restart` or `stop`. Its server, if already launched, is unknown to the registry.

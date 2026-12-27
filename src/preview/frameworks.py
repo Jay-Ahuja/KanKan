@@ -108,6 +108,14 @@ def check(worktree: Path, folder: Path, app: App, variables: Mapping[str, str]) 
             raise _not_installed("The project's dependencies are", worktree, folder, NODE_INSTALLS)
     elif not (folder / shlex.split(app.command)[0]).exists():
         framework = FRAMEWORKS[app.framework]
+        if app.framework in NODE and any(
+            (parent / ".pnp.cjs").exists() for parent in _up_to(worktree, folder)
+        ):
+            raise _unclear(
+                worktree,
+                f"It uses Yarn Plug'n'Play, so {framework.tool} is in no folder and needs a "
+                f"command such as `yarn {framework.tool} ...`.",
+            )
         installs = NODE_INSTALLS if app.framework in NODE else PYTHON_INSTALLS
         raise _not_installed(f"{framework.tool} is", worktree, folder, installs)
     if (

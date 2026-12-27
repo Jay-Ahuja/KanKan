@@ -284,6 +284,14 @@ def test_a_custom_command_in_a_node_project_without_node_modules(top: Path, read
     assert choose(top, command="serve").framework == "custom"
 
 
+def test_yarns_plug_and_play_needs_a_command_not_another_install(top: Path) -> None:
+    package(top, "vite")
+    add(top, "yarn.lock", ".pnp.cjs")
+    with pytest.raises(PreviewError, match=r"(?s)Plug'n'Play.*preview start -- <command>") as no:
+        choose(top)
+    assert "yarn install" not in str(no.value)
+
+
 @pytest.mark.parametrize("command", [None, "npm start"])
 def test_create_react_app_with_a_proxy_needs_the_users_consent(
     top: Path, command: str | None

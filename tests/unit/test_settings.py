@@ -1,5 +1,8 @@
 """preview.toml and env files."""
 
+import json
+import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -58,6 +61,7 @@ def test_every_setting_is_read(top: Path) -> None:
         ("comand = 'x'", "unknown setting: comand"),
         ("command = ''", "command must be"),
         ("command = '  '", "command must be"),
+        ("command = \"'' x\"", "command must be"),
         ("command = ['npm']", "command must be"),
         ("command = 'npm \"run'", "command must be"),
         ('command = "a\\u0000b"', "command must be"),
@@ -181,7 +185,16 @@ def test_env_file_syntax(top: Path, main: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "line", ["hunter2", "PASSWORD='hunter2", 'A="hunter2" hunter2', "1A=hunter2", "A=hunter2\0"]
+    "line",
+    [
+        "hunter2",
+        "PASSWORD='hunter2",
+        "PASSWORD= 'hunter2",
+        'A="hunter2" hunter2',
+        'A= "hunter2" hunter2',
+        "1A=hunter2",
+        "A=hunter2\0",
+    ],
 )
 def test_a_line_that_cannot_be_read_is_named_without_its_contents(
     top: Path, main: Path, line: str
@@ -203,9 +216,22 @@ def test_an_env_file_that_is_no_text_or_no_file_is_reported(top: Path, main: Pat
 
 
 def test_values_are_masked_in_text() -> None:
-    secrets = frozenset({"", "1", "hunter2-long", "hunter2-long-er", "two\nlines"})
-    text = "a1 1 x=hunter2-long-er! urlhunter2-longend two\nlines"
-    assert settings.mask(text, secrets) == "a1 *** x=***! url***end ***"
+    secrets = frozenset({"", " ", "7", "hunter2-long", "hunter2-long-er", "*"})
+    text = "db_7 x=hunter2-long-er! urlhunter2-longend * end"
+    assert settings.mask(text, secrets) == "db_*** x=***! url***end *** end"
+    assert settings.mask(text, frozenset()) == text
+    assert settings.mask(text, {""}) == text
+
+
+@pytest.mark.parametrize("write", [str, repr, json.dumps, lambda key: key.splitlines()[1]])
+def test_a_value_of_several_lines_is_masked_however_it_is_printed(
+    write: Callable[[str], str],
+) -> None:
+    key = "-----BEGIN KEY-----\nabc\"d\\e'fü\n-----END KEY-----\n"
+    printed = f"start {write(key)} end"
+    masked = settings.mask(printed, {key})
+    # repr and JSON put quotes around it, which are not part of the value.
+    assert re.fullmatch(r"start [\"']?\*\*\*[\"']? end", masked)
 
 
 def test_values_are_not_part_of_the_objects_text(top: Path, main: Path) -> None:

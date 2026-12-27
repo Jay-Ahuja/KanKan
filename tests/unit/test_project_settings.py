@@ -7,12 +7,14 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from preview import previews
+from preview import previews, processes
 from preview.cli import main
 from preview.errors import PreviewError
 from preview.registry import FILE_NAME
@@ -74,12 +76,16 @@ def test_the_environments_order(
     for name in ("A", "B", "C", "D", "E"):
         monkeypatch.setenv(name, "inherited")
     (tmp_path / "shop" / ".env.main").write_text("A=main\nB=main\nC=main\n")
-    (worktree / ".env").write_text("A=worktree\nB=worktree\nPORT=1\nBROWSER=safari\n")
+    allowed_hosts = "__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS"
+    (worktree / ".env").write_text(
+        f"A=worktree\nB=worktree\nPORT=1\nBROWSER=safari\n{allowed_hosts}=.example.com\n"
+    )
     configure(worktree, "env_files = ['.env', '.env.main']\nenv = { A = 'settings' }\n")
     port = previews.start(state).preview.port
     found = environment(worktree)
     assert [found[name] for name in "ABCD"] == ["settings", "worktree", "main", "inherited"]
     assert (found["PORT"], found["BROWSER"]) == (str(port), "safari")
+    assert found[allowed_hosts] == NAME
 
 
 def test_env_file_values_reach_only_the_server(
@@ -99,6 +105,7 @@ def test_env_file_values_reach_only_the_server(
     # The server's own log is left as the server wrote it.
     [log] = (state / "logs").iterdir()
     assert secret in log.read_text()
+    assert f"The whole log, with those values: {log}" in outputs[-1][2]
     with sqlite3.connect(state / FILE_NAME) as connection:
         assert not any(secret in line for line in connection.iterdump())
     connection.close()
@@ -156,6 +163,31 @@ def test_a_restart_without_its_dependencies_or_folder_stops_nothing(
     assert running(worktree / "elsewhere")
 
 
+@pytest.mark.parametrize("place", ["app folder", "PATH", "PATH from the settings"])
+def test_a_restart_without_its_program_stops_nothing(
+    worktree: Path, state: Path, tmp_path: Path, place: str
+) -> None:
+    (worktree / "web").mkdir()
+    program = {
+        "app folder": worktree / "web" / "serve",
+        "PATH": tmp_path / "bin" / "serve",
+        "PATH from the settings": tmp_path / "tools" / "serve",
+    }[place]
+    write_program(program, "vite.py")
+    name = "./serve" if place == "app folder" else "serve"
+    if place == "PATH from the settings":
+        configure(worktree, f"env = {{ PATH = '{tmp_path / 'tools'}:/usr/bin:/bin' }}\n")
+    command = [name, "dev", "--host", "{host}", "--port", "{port}"]
+    started = previews.start(state, command=command, app_dir="web").preview
+    program.chmod(0o644)
+    with pytest.raises(PreviewError, match=f"Can't run {name}"):
+        previews.restart(state)
+    assert running(worktree / "web")
+    assert rows(state) == [started]
+    program.chmod(0o755)
+    previews.restart(state)
+
+
 def test_the_command_line_comes_before_the_settings(worktree: Path, state: Path, run: Run) -> None:
     for name in ("web", "api"):
         (worktree / name).mkdir()
@@ -188,7 +220,7 @@ def test_a_running_preview_says_that_another_command_was_ignored(
     (worktree / "web").mkdir()
     assert run("start")[0] == 0
     [row] = rows(state)
-    for args in (["--dir", "web"], ["--", "false"]):
+    for args in (["--dir", "web"], ["--dir", "missing"], ["--", "false"]):
         code, out, err = run("start", *args)
         assert code == 0
         assert "was already running" in out
@@ -263,6 +295,60 @@ def test_a_command_that_leaves_a_server_in_the_background_is_reported_once(
         assert json.loads(tailscale_config.read_text())["serve"] == SERVE_STATUS
     finally:
         os.kill(int((worktree / "server.pid").read_text()), signal.SIGKILL)
+
+
+@pytest.mark.parametrize("ours", [False, True])
+def test_a_new_listener_is_ours_only_if_it_works_in_the_worktree_or_nowhere(
+    worktree: Path,
+    state: Path,
+    tmp_path: Path,
+    servers: list[subprocess.Popen[bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    ours: bool,
+) -> None:
+    # Someone starts a dev server on our port right after our launch. A daemon of ours would run
+    # in the worktree, or in / as daemons do.
+    folder = Path("/") if ours else tmp_path
+    (worktree / "mode").write_text("silent")
+    configure(worktree, "ready_timeout = 5\n")
+    launch = processes.launch
+    others: list[subprocess.Popen[bytes]] = []
+    script = (
+        "import socket, sys, time; s = socket.create_server(('127.0.0.1', int(sys.argv[1]))); "
+        "print('listening', flush=True); time.sleep(60)"
+    )
+
+    def launch_then_lose_the_port(*args: Any) -> subprocess.Popen[bytes]:
+        process = launch(*args)
+        if not others:
+            while not (worktree / "server.pid").exists():
+                time.sleep(0.01)
+            (worktree / "mode").unlink()
+            port = args[2]["PORT"]
+            other = subprocess.Popen(
+                [sys.executable, "-c", script, port], cwd=folder, stdout=subprocess.PIPE
+            )
+            others.append(other)
+            assert other.stdout is not None
+            assert other.stdout.readline() == b"listening\n"
+        return process
+
+    monkeypatch.setattr(processes, "launch", launch_then_lose_the_port)
+    try:
+        if ours:
+            with pytest.raises(PreviewError) as failure:
+                previews.start(state)
+            assert f"PID {others[0].pid}." in str(failure.value)
+            assert len(servers) == 1
+        else:
+            started = previews.start(state).preview
+            assert len(servers) == 2
+            assert rows(state) == [started]
+        assert others[0].poll() is None
+    finally:
+        for other in others:
+            other.kill()
+            other.communicate()
 
 
 def test_a_command_that_ends_without_an_error_is_told_to_stay(worktree: Path, state: Path) -> None:

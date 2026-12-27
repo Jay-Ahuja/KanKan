@@ -142,6 +142,8 @@ def _unproven(remaining: Sequence[Process], identity: Identity, worktree: Path) 
 
 
 def _working_folders(pids: Sequence[int]) -> dict[int, Path]:
+    if not pids:
+        return {}  # lsof would take an empty list for every process
     result = subprocess.run(
         ["/usr/sbin/lsof", "-w", "-a", "-d", "cwd", "-Fpn", "-p", ",".join(map(str, pids))],
         env={"LC_CTYPE": "UTF-8"},  # otherwise it escapes other letters than ASCII
@@ -175,11 +177,12 @@ def listeners(group: int) -> set[tuple[str, int]]:
     return {(address.strip("[]"), int(port)) for address, _, port in pairs}
 
 
-def listening_since(port: int, moment: str) -> list[int]:
-    """This account's processes that listen on a port and started at this moment or later.
+def left_listening(port: int, moment: str, worktree: Path) -> list[int]:
+    """Processes on a port that a server launched at this moment has probably left there.
 
-    `moment` is written like Identity.started. lsof only sees other accounts' processes as root.
-    This is a hint for the user, never proof enough to signal anything.
+    They started no earlier (`moment` is written like Identity.started), and work in the worktree
+    or, as daemons do, in the root folder. This is a hint for the user, never proof enough to
+    signal anything.
     """
     result = subprocess.run(
         ["/usr/sbin/lsof", "-w", "-nP", "-a", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fp"],
@@ -187,10 +190,11 @@ def listening_since(port: int, moment: str) -> list[int]:
         text=True,
     )
     pids = {int(line[1:]) for line in result.stdout.splitlines() if line.startswith("p")}
+    new = [p.identity.pid for p in snapshot() if p.identity.started >= moment]
     return sorted(
-        p.identity.pid
-        for p in snapshot()
-        if p.identity.pid in pids and p.identity.started >= moment
+        pid
+        for pid, folder in _working_folders([pid for pid in new if pid in pids]).items()
+        if folder == Path("/") or folder.is_relative_to(worktree)
     )
 
 
