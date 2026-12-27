@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from preview.errors import PreviewError
+from preview.ports import HOST
 from preview.settings import FILE_NAME
 
 
@@ -95,7 +96,7 @@ def choose(worktree: Path, folder: Path, command: str | None, variables: Mapping
 
 
 def check(worktree: Path, folder: Path, app: App, variables: Mapping[str, str]) -> None:
-    """Fail if the app's dependencies are missing, or Create React App would refuse visitors."""
+    """Fail if the app's dependencies are missing, or `proxy` would stop Create React App."""
     package = _package(folder)
     if app.framework == "custom":
         # Python projects are left out: `uv run`, for one, installs what is missing by itself.
@@ -124,8 +125,8 @@ def check(worktree: Path, folder: Path, app: App, variables: Mapping[str, str]) 
         and variables.get(HOST_CHECK) != "true"  # react-scripts accepts nothing else
     ):
         raise PreviewError(
-            "Create React App refuses the preview's hostname, because package.json sets `proxy`. "
-            f"To allow it, turn its hostname check off in {worktree / FILE_NAME}:\n"
+            "package.json sets `proxy`, so Create React App checks hostnames, which keeps it from "
+            f"starting on {HOST}. To allow it, turn that check off in {worktree / FILE_NAME}:\n"
             f'  env = {{ {HOST_CHECK} = "true" }}'
         )
 

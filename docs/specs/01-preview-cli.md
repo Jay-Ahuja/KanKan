@@ -142,7 +142,7 @@ Precedence, highest first: `PORT` and `HOST` set by `preview`, `env`, worktree e
 - Existing `tailscale serve` entries that must be left alone: :443 → 127.0.0.1:4320 and :10443 → 127.0.0.1:4173. `tailscale serve reset` would delete them.
 - Tailscale Serve listens on the Tailscale IP only (seen for :10443), and 127.0.0.1:10443 can be bound at the same time. So an app on 127.0.0.1 and its Serve entry can share a port number.
 - This Mac can open its own Serve URLs with `curl`. Python's `urllib` can't: `/usr/local/bin/python3` has no CA certificates (CERTIFICATE_VERIFY_FAILED).
-- Vite 8.4.6 adds the comma-separated hosts in `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` to `server.allowedHosts` (read in its source). react-scripts 5.0.1 checks hostnames only when package.json sets `proxy`.
+- Vite 8.4.6 adds the comma-separated hosts in `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS` to `server.allowedHosts` (read in its source). react-scripts 5.0.1 checks hostnames only when package.json sets `proxy`; on 127.0.0.1 it then doesn't start at all.
 - Ports in range already used by others: 3000 (a next-server in ~/.t3/projects/daydreamer) and 3773 (T3 Code, which also listens on the Tailscale IP).
 - The macOS application firewall is on.
 - T3 worktrees live at `~/.t3/worktrees/<repo>/<name>`; main checkouts at `~/.t3/projects/<repo>`.
@@ -191,7 +191,7 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 
 ## Risks and assumptions
 
-- Vite and Create React App also check hostnames. How `preview` handles that is under Rules and edge cases; prove it through a real URL in milestones 1 (Vite) and 3 (Create React App).
+- Vite and Create React App also check hostnames. How `preview` handles that is under Rules and edge cases; proven through real URLs on 2026-12-26 with Vite 8.4.6 and react-scripts 5.0.1.
 - An app on 127.0.0.1 and Tailscale Serve share a port number. Proven with real Vite 8.4.6 and a whole request on 2026-12-26 (`tests/live/test_vite.py`), Vite's hostname check included.
 - Codex's sandbox may block writing the registry, opening ports or reaching Tailscale. The agent instructions must say to request permission to run `preview` outside it. The user checks this by hand after installing; it doesn't block milestone 5.
 - Building this spec never runs `./install.sh` against the real home folder. The user installs it after merging.
@@ -261,6 +261,7 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 55 | `start` with a command or folder while a preview runs? | Prints the running preview's URL as decided in 7, with a warning that the new command was ignored. | agent (unattended) |
 | 56 | Does a server open a browser on the Mac? | No: `BROWSER=none`, unless the project's settings say otherwise. | agent (unattended) |
 | 57 | May the live tests install react-scripts? | Yes, 5.0.1, in temporary sample apps only. Milestone 3 isn't done until a live test has started a real Create React App project and opened it through its URL. | user |
+| 58 | What does the `proxy` failure (decision 28) say is wrong? | That Create React App can't start on 127.0.0.1, not that it refuses the hostname: the live test showed that react-scripts 5.0.1 ends at once. The `env` line is the same. | agent (unattended) |
 
 ## Open questions
 

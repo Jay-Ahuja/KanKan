@@ -53,6 +53,7 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - A program inherits blocked signals. `_uninterrupted` in `previews.py` uses that to shield `ps` and `tailscale` from Ctrl-C, but a server launched inside it would ignore TERM.
 - `lsof` escapes letters outside ASCII in paths unless `LC_CTYPE` is UTF-8.
 - Next.js 16.5.3 answers a live-reload connection from a refused origin by hanging up, which Tailscale turns into 502, and never answered one to a bare `/_next/webpack-hmr`. The live test takes the path from the page's scripts and the `id` from the page, which works.
+- With `proxy` in package.json, react-scripts 5.0.1 doesn't just refuse unknown hostnames: on 127.0.0.1 it ends at once with "options.allowedHosts[0] should be a non-empty string". `DANGEROUSLY_DISABLE_HOST_CHECK=true` prevents that.
 - `lsof -p ""` lists every process instead of none.
 - `str.format` fails on a command with other braces, such as JSON. `_launch` replaces `{port}` and `{host}` only.
 - The exceptions of `UnicodeDecodeError` and the like quote what they couldn't read. `settings.py` raises `from None` for env files.
@@ -65,7 +66,7 @@ True today, will break later. /callista:handoff raises these when the next step 
 - A server's listeners are checked once, when it first answers. One that opens another port later, or a UDP port, isn't noticed. Breaks at: a dev server that does.
 - A server's processes stay in the process group they were launched in. Checked in milestone 3 for commands that go to the background: `start` fails and names the PID when that server already listens and works in the worktree or in `/`. One that works elsewhere is taken for another program, so more ports are tried. One that starts to listen only after its command ended isn't seen, and a helper process that leaves the group of a healthy server isn't ended by `stop`. Breaks at: a command that does either.
 - A restarted server inherits the environment of the shell that ran `restart`, not that of the first start. Breaks at: agents with different environments.
-- Create React App was never run for real: its live test is still missing (spec, decision 57). Its command, HOST and PORT, and the hostname rule for `proxy` come from its source (react-scripts 5.0.1). Breaks at: the first Create React App project.
+- Create React App is proven with react-scripts 5.0.1 only, live reload and `proxy` included (`tests/live/test_frameworks.py`, 2026-12-26). Breaks at: a project on another version.
 - Masking knows whole env file values, whole lines of them, and their JSON and Python escapes. A server that prints another part, such as the password inside a database URL, shows it. Breaks at: the first such error message.
 - Values of any length are masked, so an env file with `DEBUG=1` turns every `1` in the printed log lines into `***`. The full log is named next to them. Breaks at: a failure where those lines matter.
 - The check for a command's program doesn't look at its `#!` line. A script whose interpreter is gone passes, so `restart` stops the server and then fails. Breaks at: a moved or rebuilt `.venv`.

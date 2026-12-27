@@ -307,6 +307,8 @@ def test_create_react_app_with_a_proxy_needs_the_users_consent(
         assert '\n  env = { DANGEROUSLY_DISABLE_HOST_CHECK = "true" }\n' in f"{failure.value}\n", (
             failure.value
         )
+        # What react-scripts 5.0.1 really does then: tests/live/test_frameworks.py, 2026-12-26.
+        assert "keeps it from starting on 127.0.0.1" in str(failure.value)
     frameworks.choose(top, top, command, allowed)
     # Other projects may set `proxy` for reasons of their own.
     package(top, "left-pad", proxy="http://localhost:4000")

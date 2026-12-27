@@ -1,4 +1,4 @@
-"""Real Next.js, Flask and FastAPI worktrees, reached through this Mac's real Tailscale.
+"""Real worktrees of every framework but Vite, reached through this Mac's real Tailscale.
 
 They are installed in temporary folders with the very command that `preview start` prints. The
 spec approves these packages for sample apps.
@@ -24,6 +24,11 @@ from tests.fixtures.projects import git, make_repository
 from tests.live.conftest import LAUNCHER, Run, open_url
 
 PAGE = "export default function Page() {{ return <h1>{}</h1> }}\n"
+REACT_PACKAGE = {
+    "dependencies": {"react": "^19", "react-dom": "^19", "react-scripts": "5.0.1"},
+    # As in every project that Create React App makes. Without it, react-scripts adds one itself.
+    "browserslist": ["last 1 chrome version"],
+}
 PROJECTS = {
     "next": {
         "package.json": json.dumps(
@@ -33,6 +38,13 @@ PROJECTS = {
         "{ return <html><body>{children}</body></html> }\n",
         "app/page.js": PAGE.format("Hello from Next.js"),
         "next.config.js": "module.exports = {}\n",
+    },
+    "cra": {
+        "package.json": json.dumps(REACT_PACKAGE),
+        "public/index.html": "<!doctype html><title>Create React App</title>"
+        '<div id="root"></div>\n',
+        "src/index.js": 'import { createRoot } from "react-dom/client";\n\n'
+        'createRoot(document.getElementById("root")).render(<h1>Hello from React</h1>);\n',
     },
     "flask": {
         "requirements.txt": "flask>=3,<4\n",
@@ -200,3 +212,55 @@ def test_next_live_reload_works_once_the_printed_line_is_added(
                 break
             assert len(seen) < 100, seen
     assert "Changed in Next.js" in open_url(url)[1]
+
+
+def test_a_create_react_app_worktree_is_reachable_and_reloads(
+    preview: Run, worktrees: dict[str, Path]
+) -> None:
+    worktree = worktrees["cra"]
+    url, warnings = start(preview, worktree)
+    assert warnings == ""
+    status, page = open_url(url)
+    assert (status, "<title>Create React App</title>" in page) == ("200", True)
+    [script] = re.findall(r'src="(/static/js/[^"]+)"', page)
+    assert "Hello from React" in open_url(f"{url}{script}")[1]
+    with live_reload(url, "/ws") as (answer, messages):
+        assert answer == 101
+        source = worktree / "src" / "index.js"
+        source.write_text(source.read_text().replace("Hello from", "Changed in"))
+        seen = []
+        for message in messages:
+            seen.append(message)
+            # Every connection starts with an "ok". The one after "invalid" is for the change.
+            if '"ok"' in message and any('"invalid"' in earlier for earlier in seen):
+                break
+            assert len(seen) < 100, seen
+    assert "Changed in React" in open_url(f"{url}{script}")[1]
+    assert preview(worktree, "stop").returncode == 0
+    with pytest.raises(ConnectionRefusedError):
+        socket.create_connection(("127.0.0.1", urlsplit(url).port or 0), timeout=5)
+
+
+def test_create_react_app_with_a_proxy_works_once_the_printed_line_is_added(
+    preview: Run, worktrees: dict[str, Path]
+) -> None:
+    worktree = worktrees["cra"]
+    package = REACT_PACKAGE | {"proxy": "http://127.0.0.1:9"}
+    (worktree / "package.json").write_text(json.dumps(package))
+    refused = preview(worktree, "start")
+    assert refused.returncode == 1
+    line = refused.stderr.splitlines()[-1].strip()
+    assert line == 'env = { DANGEROUSLY_DISABLE_HOST_CHECK = "true" }'
+    (worktree / "preview.toml").write_text(f"{line}\n")
+
+    # The line is needed: this server doesn't get to see it, and can't start.
+    without = "unset DANGEROUSLY_DISABLE_HOST_CHECK; exec node_modules/.bin/react-scripts start"
+    unaided = preview(worktree, "start", "--", "sh", "-c", without)
+    assert unaided.returncode == 1, unaided.stdout
+    assert "ended with exit code 1 before it answered" in unaided.stderr
+    assert "options.allowedHosts[0] should be a non-empty string" in unaided.stderr
+
+    url, warnings = start(preview, worktree)
+    assert warnings == ""
+    status, page = open_url(url)
+    assert (status, "<title>Create React App</title>" in page) == ("200", True)
