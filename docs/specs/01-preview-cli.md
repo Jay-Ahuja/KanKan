@@ -274,7 +274,7 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 68 | When does `--uninstall` refuse? | While the real registry has any preview that isn't recorded as stopped, so also a crashed one: its Serve entry would stay, with no `preview` left to remove it. It prints the `preview stop <id>` for each. | agent (unattended) |
 | 69 | How are agent files backed up? | Once, as `<name>.before-preview` next to the file, before the section is first added. That copy is never overwritten. | agent (unattended) |
 | 70 | Something else is in the installer's place, or a marker is missing or doubled? | Install and uninstall fail before changing anything, and name the file. | agent (unattended) |
-| 71 | How is the installer run? | The README says `sh install.sh`, which also works when the file isn't executable. `./install.sh` does the same once it is. | agent (unattended) |
+| 71 | How is the installer run? | With `./install.sh`, as the README says. `sh install.sh` does the same, also when the file isn't executable. | agent (unattended) |
 
 ## Open questions
 

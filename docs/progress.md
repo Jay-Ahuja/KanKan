@@ -12,25 +12,23 @@ Milestone 3: Next.js, Vite, Create React App, Flask and FastAPI are detected; an
 
 Milestone 4: `list` tells running, starting, stopped (also by a reboot), crashed and orphaned apart, and shows the current branch and memory. `logs` shows the last lines, follows with `-f` across restarts, and masks env file values. Each preview keeps its current and previous log, and `start` and `cleanup` trim those over 20 MB. `cleanup` removes orphaned previews, leftovers and logs of no preview; `--dry-run` only says what it would do. A real reboot wasn't tried: tests use records from before the last one.
 
-Milestone 5: `sh install.sh` installs or upgrades the command for this account and adds a section on `preview` to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`; `--uninstall` reverses that and refuses while previews run. Tested in temporary home folders only. Two worktrees of one repository run at once through real URLs, and stopping one leaves the other running: proven with a Vite sample and with a temporary clone of daydreamer.
+Milestone 5: `./install.sh` installs or upgrades the command for this account and adds a section on `preview` to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`; `--uninstall` reverses that and refuses while previews run. Tested in temporary home folders only. Two worktrees of one repository run at once through real URLs, and stopping one leaves the other running: proven with a Vite sample and with a temporary clone of daydreamer.
 
 ## In progress
 
 ## Blockers / known bugs
 
-- `install.sh` is executable now, but no test would notice if it weren't: `tests/e2e/test_install.py` always runs it through `/bin/sh`. The README still says `sh install.sh`, where the spec says `./install.sh`.
+None known.
 
 ## Next step
 
-Run: `/callista:build docs/specs/01-preview-cli.md milestone 5`: only this is left. Run `install.sh` directly in `tests/e2e/test_install.py`, with one run through `sh` kept, and say `./install.sh` in the README, the spec's decision 71 and this file. Then remove the blocker above.
-
-Then, by hand, because no agent can do it:
+All milestones of the spec are built. What is left is by hand, because no agent can do it:
 
 1. Merge this branch, and run `./install.sh`.
 2. Ask Codex to run `preview list`, and check that it asks to run it outside its sandbox (spec decision 30).
 3. Open one preview's URL on the iPhone and one on the MacBook.
 
-After that, all milestones of the spec are done: `/callista:retro` hasn't run yet.
+After that, run: `/callista:retro`. It hasn't run yet.
 
 ## Maintenance
 

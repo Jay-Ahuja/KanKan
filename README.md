@@ -11,12 +11,12 @@ The spec is [docs/specs/01-preview-cli.md](docs/specs/01-preview-cli.md).
 Needs macOS, `python3` 3.11 or newer, Git, and Tailscale with HTTPS certificates turned on. From a checkout of this repository, without sudo:
 
 ```sh
-sh install.sh
+./install.sh
 ```
 
 Run it again to upgrade. It puts a copy in `~/.local/share/preview` and the command in `~/.local/bin/preview`, so later changes to the checkout don't affect it. It also adds a section between `<!-- preview:start -->` and `<!-- preview:end -->` to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`, which tells agents how to use `preview`. Your other text there stays as it is, and the first time a copy of the file is kept next to it, as `<name>.before-preview`.
 
-`sh install.sh --uninstall` removes the command, the copy and the sections. It refuses while previews are running. The registry and logs in `~/.local/state/preview` stay, and so do the kept copies.
+`./install.sh --uninstall` removes the command, the copy and the sections. It refuses while previews are running. The registry and logs in `~/.local/state/preview` stay, and so do the kept copies.
 
 After installing, ask Codex to run `preview list`: it must ask you for permission to run it outside its sandbox. Then open one preview on your phone and one on your laptop.
 

@@ -10,8 +10,8 @@ import pytest
 
 from tests.e2e.conftest import ROOT, serve_entries
 
-# By sh, so that this also works in a copy that lost the script's executable bit.
-SCRIPT = shlex.join(["/bin/sh", str(ROOT / "install.sh")])
+# Run directly, as the README says: this fails if the script loses its executable bit.
+SCRIPT = shlex.quote(str(ROOT / "install.sh"))
 
 
 @pytest.fixture
@@ -61,8 +61,9 @@ def test_install_use_reinstall_and_uninstall(
         refused = run(env, worktree, f"{SCRIPT} --uninstall")
         assert refused.returncode == 1
         assert f"preview stop {preview_id}" in refused.stderr
-        # Installing again doesn't disturb what runs.
-        assert run(env, worktree, SCRIPT).returncode == 0
+        # Installing again doesn't disturb what runs. By sh, which must work too.
+        again = run(env, worktree, f"/bin/sh {SCRIPT}")
+        assert again.returncode == 0, again.stderr
         [item] = json.loads(run(env, worktree, "preview list --json").stdout)
         assert item["status"] == "running"
     finally:
