@@ -28,7 +28,7 @@ None known.
 
 All milestones of the spec are built. What is left is by hand, because no agent can do it:
 
-1. Merge the branch `rename-kankan`, and run `./install.sh`.
+1. Run `./install.sh`.
 2. Ask Codex to run `kankan list`, and check that it asks to run it outside its sandbox (spec decision 30).
 3. Open one preview's URL on the iPhone and one on the MacBook.
 
@@ -43,4 +43,4 @@ Written by /callista:retro and /callista:architecture-review when they run. Copi
 
 ## Last checked
 
-2026-12-27, after the rename: format, lint, types and all 325 unit tests, `make e2e` (39 tests) and `make live` (12 tests). All passed with no warnings, and the Tailscale Serve entries were the same afterwards. `main` is pushed, the rename isn't. CI runs on pull requests only, and there hasn't been one yet.
+2026-12-27, after the rename: format, lint, types and all 325 unit tests, `make e2e` (39 tests) and `make live` (12 tests). All passed with no warnings, and the Tailscale Serve entries were the same afterwards. CI runs on pull requests only, and there hasn't been one yet.
