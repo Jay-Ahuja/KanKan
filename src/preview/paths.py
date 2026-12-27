@@ -9,4 +9,9 @@ def state_dir() -> Path:
     override = os.environ.get("PREVIEW_STATE_DIR")
     if override:
         return Path(override)
-    return Path.home() / ".local" / "state" / "preview"
+    return default_state_dir(Path.home())
+
+
+def default_state_dir(home: Path) -> Path:
+    """Where the installed command keeps its state in this home folder."""
+    return home / ".local" / "state" / "preview"

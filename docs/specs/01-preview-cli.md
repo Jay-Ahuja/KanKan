@@ -169,9 +169,9 @@ Precedence, highest first: `PORT` and `HOST` set by `preview`, `env`, worktree e
 - [x] AC16: `logs` shows and follows output, and logs stay within their limits [unit]
 - [x] AC17: Without an ID, stop and restart touch only the current worktree's preview [unit]
 - [x] AC18: With Tailscale disconnected, `start` launches nothing [unit]
-- [ ] AC19: Install, reinstall and uninstall work without sudo and keep other text in the agent files [unit]
-- [ ] AC20: Two worktrees run together, both URLs work, and stopping one leaves the other working: sample apps, then daydreamer [e2e]
-- [ ] AC21: The Serve entries on 443 and 10443 are identical before and after the full test run, and Funnel is off [e2e]
+- [x] AC19: Install, reinstall and uninstall work without sudo and keep other text in the agent files [unit]
+- [x] AC20: Two worktrees run together, both URLs work, and stopping one leaves the other working: sample apps, then daydreamer [e2e]
+- [x] AC21: The Serve entries on 443 and 10443 are identical before and after the full test run, and Funnel is off [e2e]
 
 Automated tests use a temporary state folder and a stand-in `tailscale` program. Only the live checks (AC1, AC10, AC13, AC20, AC21) use real Tailscale, through `make live`.
 
@@ -270,6 +270,11 @@ Tracer bullets: **milestone 1 is the thinnest end-to-end path**. Each later mile
 | 64 | What is a log over 20 MB trimmed to? | Its last 10 MB, from the start of a line, in the same file, because a running server keeps it open. `start` trims also when it finds the preview running. | agent (unattended) |
 | 65 | Does `logs` show env file values? | No, they are masked as in decision 47. If the env files can't be read, or the worktree is gone, `logs` fails and names the log file instead. | agent (unattended) |
 | 66 | What does `logs -f` do when the server is restarted or ends? | It goes on with the new server's log, until Ctrl-C, which is a success. A line is printed once it is whole. `logs` shows the current log; the previous one is a file next to it. | agent (unattended) |
+| 67 | What does `--uninstall` leave? | The registry, logs, `~/.config/preview` and the kept copies of the agent files. It says where the registry and logs are. An agent file that the installer made, and that holds nothing else, is deleted. | agent (unattended) |
+| 68 | When does `--uninstall` refuse? | While the real registry has any preview that isn't recorded as stopped, so also a crashed one: its Serve entry would stay, with no `preview` left to remove it. It prints the `preview stop <id>` for each. | agent (unattended) |
+| 69 | How are agent files backed up? | Once, as `<name>.before-preview` next to the file, before the section is first added. That copy is never overwritten. | agent (unattended) |
+| 70 | Something else is in the installer's place, or a marker is missing or doubled? | Install and uninstall fail before changing anything, and name the file. | agent (unattended) |
+| 71 | How is the installer run? | The README says `sh install.sh`, which also works when the file isn't executable. `./install.sh` does the same once it is. | agent (unattended) |
 
 ## Open questions
 

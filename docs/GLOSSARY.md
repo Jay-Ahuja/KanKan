@@ -17,4 +17,5 @@ One meaning per term. Code, UI copy, tests and docs all use these words. The gri
 | custom command | A start command from `--` or `preview.toml`, instead of a detected one | Avoid "script" |
 | settings | What `preview.toml` holds for one project | Not the machine settings in `~/.config/preview/config.toml` |
 | env file | A file of `NAME=value` lines named in `env_files`; its values are secrets | Not `env`, whose values are committed |
+| agent file | `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`: the user's instructions for all agents, with a marked section of ours | Not this project's own AGENTS.md |
 | cap | The most previews allowed to run at once | Avoid "quota" |

@@ -23,8 +23,12 @@ def tailscale_json(*args: str) -> Any:
 def serve_config_is_left_as_it_was() -> Iterator[None]:
     """AC21: a live run ends with exactly the Serve configuration it started with."""
     before = tailscale_json("serve", "status")
+    # The two entries that others on this Mac depend on. Without them this would prove little.
+    assert before["TCP"].keys() >= {"443", "10443"}
     yield
-    assert tailscale_json("serve", "status") == before
+    after = tailscale_json("serve", "status")
+    assert after == before
+    assert not any(after.get("AllowFunnel", {}).values())
 
 
 @pytest.fixture

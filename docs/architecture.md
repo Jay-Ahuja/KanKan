@@ -1,6 +1,6 @@
 # Architecture
 
-Status: milestones 1 to 4 of docs/specs/01-preview-cli.md are built: every command, for all listed frameworks and custom commands, safe for many agents at once. The installer is left.
+Status: all five milestones of docs/specs/01-preview-cli.md are built: every command, for all listed frameworks and custom commands, safe for many agents at once, and the installer.
 
 ## Preferred default stack
 
@@ -16,7 +16,8 @@ Example: Next.js (App Router) + TypeScript + Tailwind + shadcn/ui, Postgres via 
 ## Structure
 
 - `src/preview/`: the CLI. `cli.py` parses arguments and prints; `previews.py` starts, finds, restarts and stops previews, using `git.py` (current worktree), `settings.py` (`preview.toml`, env files, masking their values), `frameworks.py` (which command, and what must be installed first), `ports.py` (free port), `processes.py` (launch, proof of identity, who listens, signals: the only place that signals recorded processes) and `tailscale.py` (every `tailscale` call), and works out their status; `logs.py` reads, follows, rotates and trims logs; `cleanup.py` removes orphaned previews, leftovers and logs of no preview; `locks.py` makes commands wait for each other; `config.py` reads the machine settings (the cap); `registry.py` owns the SQLite file and its migrations; `paths.py` finds the state folder; `PreviewError` in `errors.py` is any failure shown to the user.
-- `scripts/`: `build.py` makes the runnable copy in `dist/`; `seed.py` adds sample previews and holds `add_preview`, which tests use.
+- `install.sh` checks the Python version and runs `scripts/install.py`, which installs, upgrades and uninstalls. It first checks everything, then has `build.py` make a copy next to the installed one and swaps them. `scripts/agent-instructions.md` is the text it puts between the markers in the agent files.
+- `scripts/`: `build.py` makes the runnable copy in `dist/`, and for the installer; `seed.py` adds sample previews and holds `add_preview`, which tests use.
 - `tests/unit/`: in-process tests. `tests/e2e/`: runs `dist/bin/preview`. `tests/live/`: real Tailscale, only with `make live`.
 - `tests/fixtures/`: `tailscale.py`, the stand-in `tailscale`, which answers only commands whose real output has been read; `vite.py`, a stand-in dev server for Vite, Next.js and custom commands; `projects.py`, temporary repositories and worktrees.
 
@@ -42,7 +43,7 @@ Before anything is stopped or reserved, `start` and `restart` make a plan (`_pla
 
 Framework or library behaviour that surprised us. Read before UI or framework work. One line each, with the fix.
 
-- `python -m preview` imports modules from the current folder first, so a worktree containing `sqlite3.py` would break or hijack the command. The launcher runs Python with `-I` on the copied folder; the installer must do the same.
+- `python -m preview` imports modules from the current folder first, so a worktree containing `sqlite3.py` would break or hijack the command. The launcher runs Python with `-I` on the copied folder, and the installer uses that same launcher.
 - `.venv/bin/python` disappears with the checkout. `build.py` resolves it to the real interpreter before writing the launcher.
 - Python reuses cached bytecode when a file's size and modified second are unchanged, so two quick same-length edits can run the older one. Set `PYTHONDONTWRITEBYTECODE=1` when breaking code on purpose.
 - Ruff also formats code blocks in Markdown. `pyproject.toml` excludes `*.md`.
@@ -63,6 +64,7 @@ Framework or library behaviour that surprised us. Read before UI or framework wo
 - Git sets `GIT_DIR` and `GIT_WORK_TREE` for its hooks and aliases, and then every folder looks like that one worktree. `git.py` removes them.
 - `git rev-parse` ends with 128 for a folder that is no worktree and for a config it can't read. Only the message tells them apart, so `git.py` sets `LC_ALL=C`.
 - `lsof` still gives the old path of a working folder that was deleted, so children of an orphaned preview can be proven ours.
+- Run `make test`, `make e2e` and `make live` one after the other. All use ports from 3000, and one that is taken for a moment ended react-scripts in a live test: it gave up with exit code 0, and by the time `start` looked, the port was free again, so no other port was tried. `make e2e` and `make live` also both replace `dist/`.
 - Python's stdout follows the locale, and without one it can refuse arrows and the like, which dev servers print. `logs` writes UTF-8 bytes itself.
 
 ## Assumptions
@@ -99,6 +101,8 @@ True today, will break later. /callista:handoff raises these when the next step 
 - `AllowFunnel` in the Serve configuration maps `name:port` to true. From Tailscale's source, never observed, because Funnel stays off.
 - The tailnet's access rules admit only people the user trusts. Breaks at: sharing the tailnet or this machine.
 - `/usr/local/bin/python3` stays at 3.11 or newer. Breaks at: a Python change or removal.
+- The installed launcher names the real interpreter that `python3` led to, such as `.../Versions/3.13/bin/python3.13`. Breaks at: removing that Python, or a Homebrew one, whose folder changes with every update. Running the installer again repairs it.
+- A `start` that begins while `--uninstall` is checking the registry isn't seen, and its server and Serve entry then stay. Installing again and `preview stop` ends it. Breaks at: uninstalling while agents work.
 - Agents can run `preview` outside their sandbox. Unverified for Codex; the user checks it by hand after installing (spec decision 30).
 
 ## Decisions

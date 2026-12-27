@@ -4,7 +4,23 @@
 
 A command-line tool for an always-on Mac. Coding agents working in separate Git worktrees use it to start dev servers and get back an HTTPS link that only devices on your Tailscale network can open.
 
-**Status:** early. There is no installer yet. The plan is in [docs/specs/01-preview-cli.md](docs/specs/01-preview-cli.md).
+The spec is [docs/specs/01-preview-cli.md](docs/specs/01-preview-cli.md).
+
+## Install
+
+Needs macOS, `python3` 3.11 or newer, Git, and Tailscale with HTTPS certificates turned on. From a checkout of this repository, without sudo:
+
+```sh
+sh install.sh
+```
+
+Run it again to upgrade. It puts a copy in `~/.local/share/preview` and the command in `~/.local/bin/preview`, so later changes to the checkout don't affect it. It also adds a section between `<!-- preview:start -->` and `<!-- preview:end -->` to `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`, which tells agents how to use `preview`. Your other text there stays as it is, and the first time a copy of the file is kept next to it, as `<name>.before-preview`.
+
+`sh install.sh --uninstall` removes the command, the copy and the sections. It refuses while previews are running. The registry and logs in `~/.local/state/preview` stay, and so do the kept copies.
+
+After installing, ask Codex to run `preview list`: it must ask you for permission to run it outside its sandbox. Then open one preview on your phone and one on your laptop.
+
+## Commands
 
 | Command | What it does |
 | ------- | ------------ |
@@ -59,6 +75,6 @@ Needs macOS and Python 3.13.
 | `make run ARGS="list"` | Runs the command from source on that registry |
 | `make check` | Format, lint, types and unit tests |
 | `make e2e` | Builds the command and tests the built copy |
-| `make live` | Checks against the real Tailscale on this Mac |
+| `make live` | Checks against the real Tailscale on this Mac. Needs the internet, and a checkout of daydreamer in `~/.t3/projects` |
 
 Built with https://github.com/Jay-Ahuja/callista
